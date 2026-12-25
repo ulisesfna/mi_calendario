@@ -809,8 +809,22 @@ window.addEventListener('appinstalled', () => toast('¡Aplicación instalada!'))
 // para liberar espacio (en apps instaladas se concede sin preguntar)
 navigator.storage?.persist?.().catch(() => {});
 
-// App de Android: alarmas del móvil, botón «atrás» y versiones nuevas
-native.init({ back: closeTop, toast }).catch((e) => console.warn('native', e));
+/** Lo tocado en el widget de la pantalla de inicio: un elemento, un día, la agenda o «＋» */
+function openFromWidget({ vista, inst, dia } = {}) {
+  closePopover();
+  if (vista === 'nuevo') return ctx.openEditor({});
+  if (vista === 'agenda') {
+    ctx.cursor = new Date();
+    return setView('agenda');
+  }
+  if (dia) ctx.goto(dia, 'day');
+  if (!inst || !engine.findInstance(inst)) return;
+  // Abrir su ficha (cuando la vista del día ya está dibujada)
+  setTimeout(() => openPopover(inst, document.querySelector(`[data-inst="${CSS.escape(inst)}"]`)), 60);
+}
+
+// App de Android: alarmas del móvil, botón «atrás», versiones nuevas y widget
+native.init({ back: closeTop, toast, open: openFromWidget }).catch((e) => console.warn('native', e));
 
 // (en la app de Android no hace falta service worker: los archivos van dentro del APK)
 if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !native.isNative) {

@@ -3,6 +3,8 @@
 import * as store from './store.js';
 import { alarmKey, alarmText, completeTask, dueBetween, LEVELS } from './notify.js';
 import { hasModal } from './ui/dom.js';
+import * as engine from './engine.js';
+import { addDays, dateKey, startOfDay } from './util.js';
 
 const Cap = window.Capacitor;
 export const isNative = !!Cap?.isNativePlatform?.() && typeof Cap.registerPlugin === 'function';
@@ -73,8 +75,59 @@ export async function reschedule() {
   } catch (e) {
     lastState = { ...(lastState ?? {}), error: e.message ?? String(e) };
   }
+  // El widget de la pantalla de inicio, con los mismos datos que la Agenda
+  Alarmas.widget({ datos: JSON.stringify(widgetData()) }).catch(() => {});
   listeners.forEach((f) => f(lastState));
   return lastState;
+}
+
+// ---------------- Widget «Agenda» (ver android-app/nativo/Widget.java) ----------------
+
+const WIDGET_DAYS = 60;
+const WIDGET_MAX = 400;
+const MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const hhmm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+/** Hora de una fila, como en la Agenda: «10:00 / 11:30», «todo el día», «∞ sin fin», «→ 22 dic» */
+function widgetTime(inst) {
+  if (inst.openEnd) return `${inst.allDay ? 'día' : hhmm(inst.start)}\n∞ sin fin`;
+  if (inst.long) {
+    const e = inst.end.getHours() || inst.end.getMinutes() ? inst.end : addDays(inst.end, -1);
+    return `${hhmm(inst.start)}\n→ ${e.getDate()} ${MONTHS_SHORT[e.getMonth()]}`;
+  }
+  if (inst.allDay) return 'todo el día';
+  return `${hhmm(inst.start)}\n${hhmm(inst.end)}`;
+}
+
+/**
+ * Lo que muestra el widget: la Agenda de los próximos 60 días (lo mismo que se ve en la app) y las
+ * tareas pendientes. El widget quita solo lo de días pasados hasta que la app vuelva a mandar datos.
+ */
+export function widgetData(now = new Date()) {
+  const from = startOfDay(now);
+  const insts = engine.instancesInRange(from, addDays(from, WIDGET_DAYS), { excludeOutOfAgenda: true }).slice(0, WIDGET_MAX);
+  const pend = engine.pendingTasks(now, { agendaOnly: true }).filter((i) => i.pending === 'overdue' || i.start < from);
+  const filas = insts.map((inst) => {
+    const it = inst.item;
+    const cat = store.getCategory(it.categoryId);
+    const p = inst.kind === 'item' ? store.priorityOf(it) : 0;
+    return {
+      id: inst.id,
+      d: dateKey(inst.start < from ? from : inst.start),
+      s: +inst.start,
+      e: +inst.end,
+      oe: !!inst.openEnd,
+      h: widgetTime(inst),
+      t: inst.title,
+      i: inst.icon ?? '',
+      pm: p === 3 ? '▲ ' : p === 2 ? '◆ ' : '',
+      c: /^#[0-9a-f]{6}$/i.test(inst.color ?? '') ? inst.color : '#6b7280',
+      m: [cat?.name, it.location ? `📍 ${it.location}` : '', inst.kind === 'step' ? `📋 ${it.title}` : ''].filter(Boolean).join(' · '),
+      done: !!inst.done,
+      task: it.type === 'task' && inst.kind === 'item',
+    };
+  });
+  return { at: Date.now(), pendientes: pend.map((i) => i.id), filas };
 }
 
 const scheduleSoon = (ms = 2500) => {
@@ -280,9 +333,16 @@ export function openExternal(url) {
  * @param {{ back: () => boolean, toast: Function }} hooks
  *   back(): cierra lo que haya abierto (menú, ventana, barra lateral); devuelve false si no había nada
  */
-export async function init({ back, toast }) {
+export async function init({ back, toast, open }) {
   if (!isNative) return;
   toastFn = toast;
+  // Abierta (o vuelta a primer plano) tocando el widget: ir a lo que se tocó
+  const fromWidget = async () => {
+    const r = await Alarmas.abrirPendiente().catch(() => null);
+    if (r?.abrir) open?.(r.abrir);
+  };
+  Alarmas.addListener?.('abrir', fromWidget);
+  fromWidget();
   // La app ha arrancado: si esta versión web es una descargada, se queda (si no llegara aquí,
   // la próxima vez que se abra la app se volvería sola a la versión que trae el APK)
   Alarmas.webOk().catch(() => {});

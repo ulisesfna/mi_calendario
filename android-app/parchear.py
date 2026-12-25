@@ -86,6 +86,130 @@ receptor = f'''        <receiver android:name="{APP_ID}.AlarmaReceiver" android:
 cambiar(manifiesto, r'</application>', receptor)
 cambiar(manifiesto, r'</manifest>\s*$', permisos)
 
+# ---------------- Widget «Agenda» (Widget.java, WidgetServicio.java) ----------------
+
+cambiar(manifiesto, r'</application>', f'''        <receiver android:name="{APP_ID}.Widget" android:exported="true" android:label="Agenda">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+        </receiver>
+        <service android:name="{APP_ID}.WidgetServicio" android:permission="android.permission.BIND_REMOTEVIEWS" android:exported="false" />
+    </application>''')
+
+# 4×3 casillas; se puede cambiar de tamaño. Cada 30 min vuelve a mirar la fecha (Hoy / Mañana, días pasados)
+escribir(os.path.join(RES, 'xml', 'widget_info.xml'), '''<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="250dp" android:minHeight="180dp"
+    android:targetCellWidth="4" android:targetCellHeight="3"
+    android:minResizeWidth="180dp" android:minResizeHeight="110dp"
+    android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/widget" android:previewLayout="@layout/widget"
+    android:description="@string/w_desc" />
+''')
+escribir(os.path.join(RES, 'values', 'widget.xml'), '''<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="w_desc">Tu agenda de los próximos días y las tareas pendientes</string>
+    <color name="w_fondo">#FFFFFFFF</color>
+    <color name="w_texto">#FF1F1B2E</color>
+    <color name="w_suave">#FF77748A</color>
+    <color name="w_dia">#FF5B4BDB</color>
+    <color name="w_dia_fondo">#FFF1EFFC</color>
+</resources>
+''')
+escribir(os.path.join(RES, 'values-night', 'widget.xml'), '''<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="w_fondo">#FF1C1A27</color>
+    <color name="w_texto">#FFECEAF5</color>
+    <color name="w_suave">#FF9C99B0</color>
+    <color name="w_dia">#FFB7ACFF</color>
+    <color name="w_dia_fondo">#FF272438</color>
+</resources>
+''')
+escribir(os.path.join(RES, 'drawable', 'w_fondo.xml'), '''<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/w_fondo" />
+    <corners android:radius="20dp" />
+</shape>
+''')
+escribir(os.path.join(RES, 'drawable', 'w_cabecera.xml'), '''<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient android:startColor="#FF7B61FF" android:endColor="#FF4338CA" android:angle="0" />
+    <corners android:topLeftRadius="20dp" android:topRightRadius="20dp" />
+</shape>
+''')
+escribir(os.path.join(RES, 'drawable', 'w_chip.xml'), '''<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#33FFFFFF" />
+    <corners android:radius="99dp" />
+</shape>
+''')
+escribir(os.path.join(RES, 'layout', 'widget.xml'), '''<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/w_fondo">
+    <LinearLayout android:id="@+id/w_cabecera"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:background="@drawable/w_cabecera" android:paddingStart="14dp" android:paddingEnd="6dp"
+        android:paddingTop="8dp" android:paddingBottom="8dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Agenda" android:textColor="#FFFFFFFF" android:textSize="16sp" android:textStyle="bold" />
+        <TextView android:id="@+id/w_pendientes"
+            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginStart="10dp" android:text="" android:textColor="#FFFFFFFF" android:textSize="13sp"
+            android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/w_nuevo"
+            android:layout_width="40dp" android:layout_height="34dp" android:gravity="center"
+            android:background="@drawable/w_chip" android:text="+" android:textColor="#FFFFFFFF"
+            android:textSize="22sp" android:contentDescription="Crear" />
+    </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <ListView android:id="@+id/w_lista"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:divider="@null" android:dividerHeight="0dp" android:paddingBottom="6dp"
+            android:clipToPadding="false" android:scrollbars="none" />
+        <TextView android:id="@+id/w_vacio"
+            android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center"
+            android:padding="16dp" android:text="Nada en los próximos días. Abre la app para que se actualice."
+            android:textColor="@color/w_suave" android:textSize="13sp" />
+    </FrameLayout>
+</LinearLayout>
+''')
+escribir(os.path.join(RES, 'layout', 'widget_dia.xml'), '''<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_dia_raiz"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:background="@color/w_dia_fondo" android:paddingStart="14dp" android:paddingEnd="14dp"
+    android:paddingTop="5dp" android:paddingBottom="5dp">
+    <TextView android:id="@+id/w_dia_txt"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="@color/w_dia" android:textSize="12sp" android:textStyle="bold" />
+</LinearLayout>
+''')
+escribir(os.path.join(RES, 'layout', 'widget_fila.xml'), '''<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_fila"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="horizontal" android:paddingStart="10dp" android:paddingEnd="12dp"
+    android:paddingTop="6dp" android:paddingBottom="6dp">
+    <TextView android:id="@+id/w_hora"
+        android:layout_width="52dp" android:layout_height="wrap_content" android:gravity="end"
+        android:textColor="@color/w_suave" android:textSize="11.5sp" android:maxLines="2" />
+    <ImageView android:id="@+id/w_barra"
+        android:layout_width="4dp" android:layout_height="match_parent"
+        android:layout_marginStart="8dp" android:layout_marginEnd="8dp" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:orientation="vertical">
+        <TextView android:id="@+id/w_tit"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="@color/w_texto" android:textSize="14sp" android:maxLines="2" android:ellipsize="end" />
+        <TextView android:id="@+id/w_meta"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="@color/w_suave" android:textSize="11.5sp" android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+</LinearLayout>
+''')
+
 # ---------------- Icono de la app (adaptable, dibujado como vector) ----------------
 
 

@@ -44,6 +44,7 @@ public class AlarmaReceiver extends BroadcastReceiver {
                 if (a != null) {
                     Alarmas.hecha(ctx, a);
                     AlarmasPlugin.avisarHechas(); // si la app está abierta, que lo apunte ya
+                    Widget.actualizar(ctx); // y el widget la da por hecha aunque la app esté cerrada
                 }
                 break;
             case Sonidos.RESTAURAR:
@@ -58,6 +59,7 @@ public class AlarmaReceiver extends BroadcastReceiver {
                 // Arranque del móvil, app actualizada o permiso de alarmas exactas concedido
                 Alarmas.reprogramar(ctx);
                 if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(accion)) Actualizar.trasActualizar(ctx);
+                Widget.actualizar(ctx);
         }
     }
 }

@@ -153,6 +153,13 @@ Con **volumen propio**, la app pone el volumen de alarma del móvil a ese nivel 
 **Límites:** el móvil programa los avisos de los próximos 45 días cada vez que abres la app o cambias algo.
 Lo que cambies en **otro** dispositivo llega al móvil cuando abras la app en él (al abrirla se sincroniza).
 
+**Widget «Agenda» (4×3):** mantén pulsada la pantalla de inicio → *Widgets* → *Mi calendario* → *Agenda*.
+Arriba, cuántas tareas tienes pendientes (⏳); debajo, la agenda de los próximos 60 días, que se desliza como
+en la app (las filas se dibujan a medida que aparecen). Tocar una fila abre ese elemento; la cabecera abre
+la Agenda y **+** crea uno nuevo. Se actualiza cada vez que cambia algo en la app (también lo que llega
+sincronizado), quita sola los días que van pasando y da por hechas las tareas que marques con *✔ Hecha*
+en una notificación. Se puede cambiar de tamaño, y sigue el modo claro/oscuro del móvil.
+
 **Actualizar:** sube los archivos cambiados a GitHub como siempre. En ~5 minutos GitHub publica la versión nueva
 (el APK, la app web `web.zip` y `version.json`) y la app se actualiza sola, sin pasar por el navegador:
 

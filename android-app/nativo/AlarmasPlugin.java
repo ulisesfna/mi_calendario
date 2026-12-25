@@ -54,6 +54,41 @@ public class AlarmasPlugin extends Plugin {
         } catch (RuntimeException ignored) {}
     }
 
+    // ---------------- Widget ----------------
+
+    /** Se ha tocado el widget con la app ya abierta: avisar a JS (evento «abrir») */
+    static void avisarAbrir() {
+        AlarmasPlugin p = abierto;
+        if (p == null) return;
+        try {
+            p.notifyListeners("abrir", new JSObject());
+        } catch (RuntimeException ignored) {}
+    }
+
+    /** Datos de la agenda para el widget ({ datos: JSON }) */
+    @PluginMethod
+    public void widget(PluginCall call) {
+        try {
+            Widget.guardar(getContext(), call.getString("datos", "{}"));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : e.toString());
+        }
+    }
+
+    /** Qué se tocó en el widget para abrir la app: { abrir: { vista, inst, dia } } (o nada) */
+    @PluginMethod
+    public void abrirPendiente(PluginCall call) {
+        String s = Widget.sacarAbrir(getContext());
+        JSObject r = new JSObject();
+        if (s != null) {
+            try {
+                r.put("abrir", JSObject.fromJSONObject(new org.json.JSONObject(s)));
+            } catch (org.json.JSONException ignored) {}
+        }
+        call.resolve(r);
+    }
+
     // ---------------- Actualizaciones ----------------
 
     /** { build: versión del APK, nativo: huella de la parte nativa, web: versión de la web en uso } */
