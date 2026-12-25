@@ -4,7 +4,7 @@ import { findInstance, instancesInRange, rolledOverTasks } from '../engine.js';
 import { ctx } from '../ui/dom.js';
 import { chipHTML, enableChipDnD } from './shared.js';
 import {
-  addDays, addMinutes, dateKey, DAY_SHORT, esc, fmtTime, minutesOfDay, sameDay, startOfDay, textOn, rgba,
+  addDays, addMinutes, dateKey, DAY_SHORT, esc, fmtTime, minutesOfDay, sameDay, textOn, rgba,
 } from '../util.js';
 
 const SNAP = 15;
@@ -261,13 +261,15 @@ function wireGrid(el, g) {
         label.textContent = `${fmtTime(ns)}–${fmtTime(addMinutes(ns, (inst.end - inst.start) / 60000))}`;
       }
     };
-    const up = () => {
+    const up = (ev) => {
       clearTimeout(timer);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       touchDragging = ctx.touchDragging = false;
       if (cancelled) return;
+      // El sistema interrumpió el gesto (empezó a desplazar la vista, una llamada…): no abrir ni mover nada
+      if (ev.type === 'pointercancel') return moved ? ctx.render() : evEl.classList.remove('dragging');
       if (!moved) {
         evEl.classList.remove('dragging');
         ctx.openPopover(inst.id, evEl);
@@ -335,10 +337,4 @@ export function updateNowLine(el) {
   if (!line) return;
   const st = store.get().settings;
   line.style.top = ((minutesOfDay(new Date()) - (st.dayStart ?? 0) * 60) / 60) * (st.hourHeight || 52) + 'px';
-}
-
-export const startOfRange = (cursor, days, weekStart) => (days === 7 ? startOfWeekFrom(cursor, weekStart) : startOfDay(cursor));
-function startOfWeekFrom(d, ws) {
-  const s = startOfDay(d);
-  return addDays(s, -((s.getDay() - ws + 7) % 7));
 }

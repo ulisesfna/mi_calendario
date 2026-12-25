@@ -71,13 +71,35 @@ let undoStack = [];
 let redoStack = [];
 const listeners = new Set();
 
-export function load() {
+/**
+ * Datos guardados ilegibles (p. ej. el móvil se apagó a mitad de escritura): se apartan en una copia
+ * en vez de perderlos al guardar encima, y la sincronización volverá a descargar la suya entera.
+ */
+let damaged = false;
+export const wasDamaged = () => damaged;
+function readSaved() {
+  let raw = null;
   try {
-    const raw = localStorage.getItem(KEY);
-    state = raw ? JSON.parse(raw) : defaultState();
+    raw = localStorage.getItem(KEY);
+    const s = raw ? JSON.parse(raw) : null;
+    if (raw && !(s && Array.isArray(s.items) && Array.isArray(s.categories))) throw new Error('formato');
+    return s;
   } catch {
-    state = defaultState();
+    if (!raw) return null;
+    damaged = true;
+    try {
+      localStorage.setItem(`${KEY}.danado`, raw);
+      const sync = JSON.parse(localStorage.getItem('cdt.sync'));
+      if (sync?.rev) localStorage.setItem('cdt.sync', JSON.stringify({ ...sync, rev: 0 }));
+    } catch { /* */ }
+    return null;
   }
+}
+// Se comprueba ya al cargar este módulo: sync.js lee su configuración justo después
+readSaved();
+
+export function load() {
+  state = readSaved() ?? defaultState();
   // Rellenar campos nuevos en datos antiguos
   state.settings = { ...structuredClone(DEFAULT_SETTINGS), ...state.settings };
   state.settings.vibration = { ...DEFAULT_SETTINGS.vibration, ...state.settings.vibration };
@@ -91,17 +113,28 @@ export function load() {
   }
   state.settingsVersion = SETTINGS_VERSION;
   state.deleted ??= {};
+  undoStack = [];
+  redoStack = [];
+  // Una versión anterior podía dejar una fecha vacía al eliminar una serie desde Planning
+  for (const i of state.items) {
+    if (i.recurrence?.exdates?.includes(null)) i.recurrence.exdates = i.recurrence.exdates.filter(Boolean);
+  }
   indexEntities();
   return state;
 }
 
 export const get = () => state;
 
+let saveError = () => {};
+/** Qué hacer si no se puede guardar (memoria llena…): sin esto los cambios se perderían en silencio */
+export const onSaveError = (f) => (saveError = f);
+
 export function save() {
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
   } catch (e) {
     console.error('No se pudo guardar', e);
+    saveError(e);
   }
 }
 
@@ -111,20 +144,23 @@ export function subscribe(fn) {
 }
 const emit = (info) => listeners.forEach((fn) => fn(info));
 
-const snapshot = () => JSON.stringify({ categories: state.categories, items: state.items });
+const order = () => ({ categories: state.categories.map((e) => e.id), items: state.items.map((e) => e.id) });
 
 /**
- * Aplica un cambio. Si es "deshacible" guarda una copia previa de categorías e ítems.
+ * Aplica un cambio. Si es "deshacible" apunta cómo estaba cada categoría / ítem que ha cambiado
+ * (solo esos: así deshacer no toca lo que mientras tanto haya llegado de otro dispositivo).
  * @param {string} label  texto para el aviso "Deshacer"
  */
 export function mutate(label, fn, { undoable = true, silent = false } = {}) {
+  const before = undoable ? order() : null;
+  const diff = undoable ? [] : null;
+  fn(state);
+  const changed = stampChanges(diff);
   if (undoable) {
-    undoStack.push({ label, snap: snapshot() });
+    undoStack.push({ label, diff, before, after: order() });
     if (undoStack.length > 80) undoStack.shift();
     redoStack = [];
   }
-  fn(state);
-  const changed = stampChanges();
   save();
   if (!silent) emit({ label, undoable });
   if (changed) dataListeners.forEach((f) => f());
@@ -135,6 +171,7 @@ export function mutate(label, fn, { undoable = true, silent = false } = {}) {
 // `state.deleted[id] = fecha`, así dos dispositivos pueden fusionar sus cambios.
 
 let lastJson = null; // id → JSON sin updatedAt (como estaba tras el último cambio)
+let kinds = null; // id → 'categories' | 'items'
 let lastSettingsJson = null;
 const dataListeners = new Set();
 /** Avisa cuando cambian datos que hay que sincronizar */
@@ -146,33 +183,47 @@ const entityJson = (e) => {
 };
 function indexEntities() {
   lastJson = new Map();
-  for (const e of [...state.categories, ...state.items]) lastJson.set(e.id, entityJson(e));
+  kinds = new Map();
+  for (const kind of ['categories', 'items']) {
+    for (const e of state[kind]) {
+      lastJson.set(e.id, entityJson(e));
+      kinds.set(e.id, kind);
+    }
+  }
   lastSettingsJson = JSON.stringify(state.settings);
 }
 
-/** Pone fecha a lo que ha cambiado desde la última vez. Devuelve true si algo cambió. */
-function stampChanges() {
+/**
+ * Pone fecha a lo que ha cambiado desde la última vez. Devuelve true si algo cambió.
+ * En `diff` (si se pasa) apunta cada cambio: { id, kind, before, after } (JSON, o null si no existía)
+ */
+function stampChanges(diff = null) {
   if (!lastJson) indexEntities();
   const now = Date.now();
   let changed = false;
   const seen = new Set();
-  for (const e of [...state.categories, ...state.items]) {
-    seen.add(e.id);
-    const j = entityJson(e);
-    if (lastJson.get(e.id) !== j) {
+  for (const kind of ['categories', 'items']) {
+    for (const e of state[kind]) {
+      seen.add(e.id);
+      const j = entityJson(e);
+      const old = lastJson.get(e.id);
+      if (old === j) continue;
+      diff?.push({ id: e.id, kind, before: old ?? null, after: j });
       e.updatedAt = now;
       lastJson.set(e.id, j);
+      kinds.set(e.id, kind);
       if (state.deleted?.[e.id]) delete state.deleted[e.id];
       changed = true;
     }
   }
-  for (const id of [...lastJson.keys()]) {
-    if (!seen.has(id)) {
-      state.deleted ??= {};
-      state.deleted[id] = now;
-      lastJson.delete(id);
-      changed = true;
-    }
+  for (const [id, old] of [...lastJson]) {
+    if (seen.has(id)) continue;
+    diff?.push({ id, kind: kinds.get(id), before: old, after: null });
+    state.deleted ??= {};
+    state.deleted[id] = now;
+    lastJson.delete(id);
+    kinds.delete(id);
+    changed = true;
   }
   const sj = JSON.stringify(state.settings);
   if (sj !== lastSettingsJson) {
@@ -197,30 +248,51 @@ export function applyRemote({ categories, items, deleted, settings, settingsUpda
   emit({ label: 'sync' });
 }
 
-/** Cambios que no deben entrar en el historial (ajustes, estado de avisos...) */
+/** Cambios que no deben entrar en el historial (ajustes…) */
 export const quiet = (fn, emitChange = false) => mutate('', fn, { undoable: false, silent: !emitChange });
 
+/**
+ * Cosas solo de este dispositivo (`notif`: estado de los avisos; `ui`: qué vista está abierta…).
+ * No se sincronizan, así que basta con guardar, sin buscar qué ha cambiado en los datos.
+ */
+export function local(fn, emitChange = false) {
+  fn(state);
+  save();
+  if (emitChange) emit({ label: '' });
+}
+
+/** Deja como estaban antes ('before') o después ('after') los elementos de un cambio, sin tocar el resto */
+function restore(entry, side) {
+  for (const kind of ['categories', 'items']) {
+    const list = entry.diff.filter((d) => d.kind === kind);
+    if (!list.length) continue;
+    const map = new Map(state[kind].map((e) => [e.id, e]));
+    for (const d of list) {
+      if (map.has(d.id) && lastJson.get(d.id) === d[side]) continue; // ya está así
+      if (d[side] == null) map.delete(d.id);
+      else map.set(d.id, JSON.parse(d[side]));
+    }
+    // En el orden que tenían; lo que ha llegado después, al final
+    const pos = new Map(entry[side][kind].map((id, i) => [id, i]));
+    state[kind] = [...map.values()].sort((a, b) => (pos.get(a.id) ?? Infinity) - (pos.get(b.id) ?? Infinity) || 0);
+  }
+  const changed = stampChanges();
+  save();
+  emit({ label: side === 'before' ? 'undo' : 'redo' });
+  if (changed) dataListeners.forEach((f) => f());
+  return entry.label;
+}
 export function undo() {
   const last = undoStack.pop();
   if (!last) return null;
-  redoStack.push({ label: last.label, snap: snapshot() });
-  Object.assign(state, JSON.parse(last.snap));
-  const changed = stampChanges();
-  save();
-  emit({ label: 'undo' });
-  if (changed) dataListeners.forEach((f) => f());
-  return last.label;
+  redoStack.push(last);
+  return restore(last, 'before');
 }
 export function redo() {
   const next = redoStack.pop();
   if (!next) return null;
-  undoStack.push({ label: next.label, snap: snapshot() });
-  Object.assign(state, JSON.parse(next.snap));
-  const changed = stampChanges();
-  save();
-  emit({ label: 'redo' });
-  if (changed) dataListeners.forEach((f) => f());
-  return next.label;
+  undoStack.push(next);
+  return restore(next, 'after');
 }
 export const canUndo = () => undoStack.length > 0;
 
@@ -252,7 +324,8 @@ export function categoryChain(id) {
 /** IDs de una categoría y todas sus descendientes */
 export function categoryWithDescendants(id) {
   const out = [id];
-  for (let i = 0; i < out.length; i++) childrenOf(out[i]).forEach((c) => out.push(c.id));
+  // (sin repetir: dos dispositivos pueden haber metido A en B y B en A a la vez)
+  for (let i = 0; i < out.length; i++) childrenOf(out[i]).forEach((c) => out.includes(c.id) || out.push(c.id));
   return out;
 }
 

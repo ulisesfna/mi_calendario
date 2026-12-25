@@ -225,7 +225,7 @@ function wire(root) {
       const text = f.t.value.trim();
       if (!plan || !text) return;
       store.mutate('Añadir paso', () => (plan.steps = [...(plan.steps ?? []), { id: uid(), text, done: false, date: f.d.value || null }]));
-      requestAnimationFrame(() => root.querySelector(`[data-plan="${plan.id}"] .add-step input`)?.focus());
+      document.querySelector(`[data-plan="${plan.id}"] .add-step input`)?.focus(); // la vista ya se ha vuelto a dibujar
     }),
   );
 }

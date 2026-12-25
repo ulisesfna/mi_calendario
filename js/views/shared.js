@@ -4,11 +4,6 @@ import { findInstance } from '../engine.js';
 import { ctx } from '../ui/dom.js';
 import { addDays, diffDays, esc, fmtTime, parseLocal, rgba, textOn } from '../util.js';
 
-/**
- * Bloque de evento para la vista mensual.
- * mode: 'full' (hora + título) | 'short' (solo título) | 'color' (solo la barra de color).
- * Lo que está fuera de la agenda se muestra siempre solo con color, atenuado.
- */
 /** Marca de las tareas: ▲/◆ prioridad alta/media, ⚠ vencida y sin hacer, ∞ sin fin (en curso) */
 function taskMark(inst) {
   const p = inst.kind === 'item' ? store.priorityOf(inst.item) : 0;
@@ -20,6 +15,11 @@ export const prioMark = (inst) => taskMark({ ...inst, rolled: false, openEnd: fa
 const rolledTip = (inst) =>
   inst.rolled ? ` — ${inst.pending === 'overdue' ? 'sin completar, venció el' : 'en curso desde el'} ${inst.start.getDate()}/${inst.start.getMonth() + 1}` : '';
 
+/**
+ * Bloque de evento para la vista mensual.
+ * mode: 'full' (hora + título) | 'short' (solo título) | 'color' (solo la barra de color).
+ * Lo que está fuera de la agenda se muestra siempre solo con color, atenuado.
+ */
 export function blockHTML(inst) {
   const soft = store.get().settings.eventStyle === 'soft';
   let mode = inst.inAgenda ? store.monthTextMode(inst.item) : 'color';

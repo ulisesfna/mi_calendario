@@ -64,7 +64,7 @@ export function fmtRelative(ms) {
   if (min < 1) t = 'ahora';
   else if (min < 60) t = `${min} min`;
   else if (min < 1440) t = `${Math.round(min / 60)} h`;
-  else t = `${Math.round(min / 1440)} días`;
+  else t = Math.round(min / 1440) === 1 ? '1 día' : `${Math.round(min / 1440)} días`;
   if (t === 'ahora') return t;
   return past ? `hace ${t}` : `en ${t}`;
 }

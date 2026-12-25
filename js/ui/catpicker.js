@@ -35,7 +35,7 @@ export function openCategoryPicker(anchor, selectedId, onPick) {
     }
     rows.push(`<div class="cp-row-cat ${selectedId ? '' : 'sel'}" style="--depth:0"><span class="cat-fold"></span><button type="button" class="cp-cat" data-v="">Sin categoría</button></div>`);
     const walk = (parentId, depth) => {
-      for (const c of st.categories.filter((x) => (x.parentId ?? null) === parentId)) {
+      for (const c of st.categories.filter((x) => (store.getCategory(x.parentId)?.id ?? null) === parentId)) {
         const kids = store.childrenOf(c.id).length > 0;
         rows.push(row(c, depth, kids));
         if (kids && expanded.has(c.id)) {
@@ -112,7 +112,7 @@ export function openCategoryPicker(anchor, selectedId, onPick) {
       color: nextFreeColor(store.get().categories.map((c) => c.color)),
     });
     store.mutate('Nueva categoría', (s) => s.categories.push(cat));
-    if (parent) store.quiet((s) => (s.ui.expanded[parent.id] = true));
+    if (parent) store.local((s) => (s.ui.expanded[parent.id] = true));
     onPick(cat.id);
   }
   return close;

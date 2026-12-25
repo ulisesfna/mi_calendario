@@ -5,6 +5,7 @@ import { exportICS } from '../ics.js';
 import { openModal, toast, confirmDialog, ctx } from './dom.js';
 import { remindersHTML, wireReminders } from './reminders-ui.js';
 import { settingsHTML as syncSettingsHTML, wireSettings as wireSyncSettings } from './syncui.js';
+import { getStatus as syncStatus } from '../sync.js';
 import * as push from '../push.js';
 import * as native from '../native.js';
 
@@ -449,7 +450,7 @@ export function openSettings() {
           case 'export-ics':
             return download(`calendario-${dateKey(new Date())}.ics`, exportICS(store.get().items.filter((i) => i.start && store.inAgenda(i))), 'text/calendar');
           case 'wipe':
-            if (await confirmDialog('¿Borrar todos los eventos, tareas, plannings y categorías? (Podrás deshacerlo justo después)', { okLabel: 'Borrar todo', danger: true })) {
+            if (await confirmDialog(`¿Borrar todos los eventos, tareas, plannings y categorías? (Podrás deshacerlo justo después)${syncStatus().enabled ? ' ⚠️ Con la sincronización conectada se borrarán también en tus otros dispositivos.' : ''}`, { okLabel: 'Borrar todo', danger: true })) {
               store.mutate('Borrar todo', (st) => {
                 st.items = [];
                 st.categories = [];

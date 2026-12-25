@@ -35,21 +35,29 @@ export function idFor(key) {
 export function buildAlarms(now = Date.now()) {
   const rep = store.get().settings.persistentRepeatMin || 2;
   const seen = new Set();
-  const out = [];
+  let list = [];
   for (const d of dueBetween(now, now + HORIZON_DAYS * 86400e3)) {
     const key = alarmKey(d.inst, d.r);
     const id = idFor(key);
     if (seen.has(id)) continue;
     seen.add(id);
+    list.push({ d, id, key });
+  }
+  if (list.length > MAX_ALARMS) {
+    // No caben todos: las repeticiones de tareas sin hacer (se renuevan al abrir la app) ceden el sitio
+    // a los demás avisos, para que nunca se quede fuera un examen porque haya tareas atrasadas
+    const again = list.filter((x) => x.d.r.insist), rest = list.filter((x) => !x.d.r.insist);
+    const n = Math.min(rest.length, Math.max(MAX_ALARMS - again.length, MAX_ALARMS - 100));
+    list = [...rest.slice(0, n), ...again.slice(0, MAX_ALARMS - n)].sort((a, b) => a.d.at - b.d.at);
+  }
+  return list.map(({ d, id, key }) => {
     const { title, body } = alarmText(d.inst, d.r, d.at);
-    out.push({
+    return {
       id, at: d.at, titulo: title, texto: body, nivel: d.r.level || 'sound', clave: key, repetirMin: rep,
       // Las tareas llevan el botón «✔ Hecha» (inst = la aparición concreta que se completa)
       ...(d.inst.item.type === 'task' ? { tarea: true, inst: d.inst.id } : {}),
-    });
-    if (out.length >= MAX_ALARMS) break;
-  }
-  return out;
+    };
+  });
 }
 
 /**

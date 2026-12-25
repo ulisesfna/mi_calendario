@@ -12,7 +12,7 @@
 //   skipRanges: [{from, to}],    // periodos excluidos (vacaciones...)
 //   dates: ['YYYY-MM-DD'],       // freq 'dates': lista de fechas extra
 // }
-import { addDays, dateKey, parseLocal, startOfWeek, DAY_SHORT, MONTHS, MONTHS_SHORT } from './util.js';
+import { addDays, dateKey, diffDays, parseLocal, startOfWeek, DAY_SHORT, MONTHS, MONTHS_SHORT } from './util.js';
 
 const daysInMonth = (y, m) => new Date(y, m + 1, 0).getDate();
 
@@ -29,19 +29,24 @@ export function nthWeekday(y, m, weekday, nth) {
 export const nthOf = (d) => Math.ceil(d.getDate() / 7);
 export const isLastWeekdayOfMonth = (d) => d.getDate() + 7 > daysInMonth(d.getFullYear(), d.getMonth());
 
-/** Genera (sin fin) las fechas candidatas de la regla a partir de startKey */
-function* candidates(rule, startKey) {
+/**
+ * Genera (sin fin) las fechas candidatas de la regla a partir de startKey.
+ * Con `fromKey` se salta de golpe lo anterior (series que empezaron hace meses): puede dar alguna
+ * fecha previa a fromKey, pero no se deja ninguna posterior.
+ */
+function* candidates(rule, startKey, fromKey = null) {
   const s = parseLocal(startKey);
   const iv = Math.max(1, rule.interval | 0 || 1);
   let guard = 0;
+  const ahead = fromKey && fromKey > startKey ? diffDays(s, parseLocal(fromKey)) : 0;
   switch (rule.freq) {
     case 'daily':
-      for (let i = 0; guard++ < 40000; i += iv) yield dateKey(addDays(s, i));
+      for (let i = Math.floor(ahead / iv) * iv; guard++ < 40000; i += iv) yield dateKey(addDays(s, i));
       return;
     case 'weekly': {
       const days = (rule.byDay?.length ? [...rule.byDay] : [s.getDay()]).map((d) => (d + 6) % 7).sort((a, b) => a - b);
       const ws = startOfWeek(s, 1);
-      for (let w = 0; guard++ < 10000; w += iv) {
+      for (let w = Math.floor(ahead / 7 / iv) * iv; guard++ < 10000; w += iv) {
         for (const off of days) {
           const d = addDays(ws, w * 7 + off);
           if (d >= s) yield dateKey(d);
@@ -86,7 +91,8 @@ export function occurrenceKeys(startKey, rule, fromKey, toKey, skip) {
   const out = [];
   const ex = new Set(rule.exdates ?? []);
   let count = 0;
-  for (const k of candidates(rule, startKey)) {
+  // Con «tras N veces» hay que contar desde el principio
+  for (const k of candidates(rule, startKey, rule.count ? null : fromKey)) {
     if (rule.until && k > rule.until) break;
     if (k > toKey) break;
     count++;

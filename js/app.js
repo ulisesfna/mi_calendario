@@ -121,7 +121,7 @@ function setView(v) {
   ctx.keepScroll = null;
   // La agenda empieza hoy: si se viene de mirar días pasados (p. ej. el día 1 del mes), volver a hoy
   if (v === 'agenda' && ctx.cursor < startOfDay(new Date())) ctx.cursor = new Date();
-  store.quiet((s) => (s.ui.view = v));
+  store.local((s) => (s.ui.view = v));
   closePopover();
   render();
 }
@@ -444,7 +444,7 @@ function quickAdd(text, openAfter = false) {
   const item = store.newItem({
     ...fields,
     categoryId: store.getCategory(categoryId) ? categoryId : null,
-    inAgenda: p.inAgenda,
+    inAgenda: p.inAgenda ?? fields.inAgenda ?? null, // los plannings entran siempre, salvo con «~»
     reminders: p.reminder ? [{ id: uid(), ...p.reminder }] : null,
   });
   if (!item.start && item.type === 'event') {
@@ -539,7 +539,7 @@ function welcome() {
   if (store.get().ui.welcomed) return;
   openModal({
     title: '¡Bienvenido/a!',
-    onClose: () => store.quiet((s) => (s.ui.welcomed = true)),
+    onClose: () => store.local((s) => (s.ui.welcomed = true)),
     build(body, close) {
       body.innerHTML = `<div class="welcome">
         <p>Tu calendario se guarda en este dispositivo. Para empezar:</p>
@@ -757,8 +757,38 @@ render();
 push.init().catch(() => {}).finally(() => notify.init(() => renderBell()));
 setInterval(() => {
   updateNowLine($('#view'));
+  checkNewDay();
 }, 60000);
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkNewDay());
 welcome();
+
+let shownDay = dateKey(new Date());
+/** La app sigue abierta de un día para otro (lo normal en el móvil): pasar «hoy» al día nuevo */
+function checkNewDay() {
+  const today = dateKey(new Date());
+  if (today === shownDay) return;
+  // Si se está escribiendo dentro de la vista (p. ej. un paso de un planning), esperar al siguiente minuto
+  const el = document.activeElement;
+  if (el && $('#view').contains(el) && isTyping({ target: el })) return;
+  if (dateKey(ctx.cursor) === shownDay) {
+    ctx.cursor = new Date();
+    miniCursor = startOfMonth(ctx.cursor);
+    ctx.keepScroll = null;
+  }
+  shownDay = today;
+  render();
+}
+
+// Avisar si no se puede guardar (antes solo se veía en la consola y los cambios se perdían)
+let saveWarned = 0;
+store.onSaveError(() => {
+  if (Date.now() - saveWarned < 60000) return;
+  saveWarned = Date.now();
+  toast('⚠️ No se han podido guardar los cambios (memoria del navegador llena). Haz una copia en Ajustes → Datos.', { timeout: 15000 });
+});
+if (store.wasDamaged()) {
+  toast('⚠️ Los datos guardados en este dispositivo estaban dañados: se ha apartado una copia. Si usas la sincronización, se recuperarán solos.', { timeout: 20000 });
+}
 
 // Horarios importados con la versión anterior (una subcategoría por TEORIA/PROB/grupo): ofrecer unirlos
 setTimeout(() => {

@@ -6,10 +6,34 @@ import {
   addDays, addMinutes, dateKey, diffDays, keyAddDays, parseLocal, startOfDay, toLocalISO, uid,
 } from './util.js';
 
+/** Festivos: las repeticiones de las categorías que los respetan (lo que no se repite sale siempre, p. ej. un examen) */
 function holidaySkipper(item) {
   const hol = store.get().settings.holidays ?? [];
-  if (!hol.length || !store.skipsHolidays(item)) return null;
+  if (!item.recurrence || !hol.length || !store.skipsHolidays(item)) return null;
   return (k) => hol.some((h) => k >= h.from && k <= h.to);
+}
+
+/**
+ * Claves de las apariciones de un ítem entre dos días (incluidos), sin las de festivos y contando
+ * las que se han movido a mano a esos días desde otra fecha (su clave es la fecha original).
+ */
+export function itemKeys(item, fromK, toK) {
+  const startK = item.start.slice(0, 10);
+  const skip = holidaySkipper(item);
+  const keys = occurrenceKeys(startK, item.recurrence, fromK, toK, skip);
+  if (!item.recurrence || !item.overrides) return keys;
+  let moved = false;
+  for (const [k, ov] of Object.entries(item.overrides)) {
+    if (!ov?.start || (k >= fromK && k <= toK)) continue;
+    const day = ov.start.slice(0, 10);
+    if (day < fromK || day > toK) continue;
+    // Solo si sigue siendo una fecha de la serie (no borrada ni de una regla anterior)
+    if (occurrenceKeys(startK, item.recurrence, k, k, skip).length) {
+      keys.push(k);
+      moved = true;
+    }
+  }
+  return moved ? keys.sort() : keys;
 }
 
 /** Construye la aparición de un ítem para una fecha original concreta (key) */
@@ -82,6 +106,7 @@ export function instancesInRange(from, to, opts = {}) {
   const types = st.settings.showTypes ?? {};
   const out = [];
   const fromK = dateKey(from), toK = dateKey(to);
+  const lastK = dateKey(new Date(to - 1)); // último día del rango (`to` no entra)
   for (const item of st.items) {
     if (opts.categoryIds && !opts.categoryIds.includes(item.categoryId)) continue;
     if (!opts.all && !store.isCategoryVisible(item.categoryId)) continue;
@@ -91,18 +116,17 @@ export function instancesInRange(from, to, opts = {}) {
     if (opts.types && !opts.types.includes(item.type)) continue;
     if (item.start) {
       const spanDays = Math.ceil((item.duration ?? 60) / 1440) + 1;
-      const keys = occurrenceKeys(item.start.slice(0, 10), item.recurrence, dateKey(addDays(from, -spanDays)), toK, holidaySkipper(item));
-      for (const k of keys) {
+      for (const k of itemKeys(item, dateKey(addDays(from, -spanDays)), toK)) {
         const inst = buildInstance(item, k);
         if (inst.end > from && inst.start < to && (showDone || !inst.done)) out.push(inst);
       }
     }
     if (item.type === 'plan') {
       for (const s of item.steps ?? []) {
-        if (s.date && s.date >= fromK && s.date <= toK && (showDone || !s.done)) out.push(stepInstance(item, s));
+        if (s.date && s.date >= fromK && s.date <= lastK && (showDone || !s.done)) out.push(stepInstance(item, s));
       }
     }
-    if (item.deadline && item.deadline >= fromK && item.deadline <= toK && !(item.type === 'task' && item.done && !showDone)) {
+    if (item.deadline && item.deadline >= fromK && item.deadline <= lastK && !(item.type === 'task' && item.done && !showDone)) {
       out.push(deadlineInstance(item));
     }
   }
@@ -129,7 +153,7 @@ export function pendingTasks(now = new Date(), { visibleOnly = false, agendaOnly
     if (visibleOnly && (!store.isCategoryVisible(item.categoryId) || st.settings.showTypes?.task === false)) continue;
     if ((visibleOnly || agendaOnly) && !store.inAgenda(item)) continue;
     const insts = item.recurrence
-      ? occurrenceKeys(item.start.slice(0, 10), item.recurrence, dateKey(addDays(today0, -30)), dateKey(now), holidaySkipper(item)).map((k) => buildInstance(item, k))
+      ? itemKeys(item, dateKey(addDays(today0, -30)), dateKey(now)).map((k) => buildInstance(item, k))
       : [buildInstance(item, null)];
     for (const inst of insts) {
       if (inst.done) continue;
@@ -177,7 +201,7 @@ export function findInstance(id) {
 /** Próximas apariciones de un ítem a partir de una fecha */
 export function nextOccurrences(item, from = new Date(), n = 5, horizonDays = 800) {
   if (!item.start) return [];
-  const keys = occurrenceKeys(item.start.slice(0, 10), item.recurrence, dateKey(addDays(from, -1)), dateKey(addDays(from, horizonDays)), holidaySkipper(item));
+  const keys = itemKeys(item, dateKey(addDays(from, -1)), dateKey(addDays(from, horizonDays)));
   const out = [];
   for (const k of keys) {
     const inst = buildInstance(item, k);
@@ -309,7 +333,8 @@ export function applyDelete(inst, scope = 'one') {
     item.deadline = null;
     return;
   }
-  if (!item.recurrence || scope === 'all') {
+  // Sin aparición concreta (p. ej. desde la ficha de un planning que se repite): toda la serie
+  if (!item.recurrence || scope === 'all' || !inst.key) {
     st.items = st.items.filter((i) => i.id !== item.id);
     return;
   }

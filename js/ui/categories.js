@@ -18,7 +18,8 @@ export function renderCategoryTree(el) {
   const total = (id) => store.categoryWithDescendants(id).reduce((a, x) => a + (counts.get(x) ?? 0), 0);
   const rows = [];
   const walk = (parentId, depth) => {
-    for (const c of st.categories.filter((x) => (x.parentId ?? null) === parentId)) {
+    // (si la categoría superior ya no existe, p. ej. borrada en otro dispositivo, sale en el primer nivel)
+    for (const c of st.categories.filter((x) => (store.getCategory(x.parentId)?.id ?? null) === parentId)) {
       const kids = store.childrenOf(c.id);
       const open = !!expanded[c.id];
       // Si alguna subcategoría está oculta, el cuadro del grupo se ve «a medias»
@@ -66,7 +67,7 @@ export function wireCategoryTree(el) {
     if (!row) return;
     const id = row.dataset.cat || null;
     if (t.closest('[data-vis]')) {
-      if (!id) store.quiet((s) => (s.ui.showUncategorized = s.ui.showUncategorized === false), true);
+      if (!id) store.local((s) => (s.ui.showUncategorized = s.ui.showUncategorized === false), true);
       else store.quiet(() => {
         const c = store.getCategory(id);
         c.visible = c.visible === false;
@@ -74,7 +75,7 @@ export function wireCategoryTree(el) {
       return;
     }
     if (t.closest('[data-fold]')) {
-      store.quiet((s) => (s.ui.expanded[id] = !s.ui.expanded[id]), true);
+      store.local((s) => (s.ui.expanded[id] = !s.ui.expanded[id]), true);
       return;
     }
     if (!id) return;
@@ -142,7 +143,7 @@ function categoryMenu(anchor, id) {
       }
       case 'unify': {
         const n = unifySubjects(id);
-        store.quiet((s) => (s.ui.expanded[id] = true), true);
+        store.local((s) => (s.ui.expanded[id] = true), true);
         return toast(`Unidas ${n} subcategorías repetidas`, { action: ctx.undo });
       }
       case 'del': return deleteCategory(id);

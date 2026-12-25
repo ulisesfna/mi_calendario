@@ -1,8 +1,7 @@
 // Avisos: niveles de intensidad, sonidos generados, alarma en pantalla y planificador.
 import * as store from './store.js';
 import * as engine from './engine.js';
-import { buildInstance } from './engine.js';
-import { occurrenceKeys } from './recurrence.js';
+import { buildInstance, itemKeys } from './engine.js';
 import { addDays, dateKey, esc, fmtDate, fmtRelative, fmtTime, parseLocal, uid } from './util.js';
 import { toast, ctx as ui } from './ui/dom.js';
 import * as push from './push.js';
@@ -153,7 +152,7 @@ function activeAlarms() {
 
 function renderOverlay() {
   const el = document.getElementById('alarm');
-  const list = activeAlarms().filter((a) => a.level === 'alarm' || a.level === 'persistent');
+  const list = activeAlarms().filter((a) => isAlarm(a.level));
   if (!list.length) {
     el.hidden = true;
     el.innerHTML = '';
@@ -180,13 +179,10 @@ function renderOverlay() {
 function startLoop() {
   if (loopTimer) return;
   const step = () => {
-    const list = activeAlarms().filter((a) => a.level === 'alarm' || a.level === 'persistent');
-    if (!list.length) return stopLoop();
+    // Las alarmas normales se callan solas a los 3 minutos: siguen en pantalla (con sus botones), sin sonar
     const now = Date.now();
-    // Las alarmas normales se callan solas a los 3 minutos (quedan como aviso)
-    for (const a of list) {
-      if (a.level === 'alarm' && now - a.since > 3 * 60000) ack(a.id, false);
-    }
+    const list = activeAlarms().filter((a) => a.level === 'persistent' || (a.level === 'alarm' && now - a.since <= 3 * 60000));
+    if (!list.length) return stopLoop();
     const sec = playSound(store.get().settings.alarmSound);
     vibrate(list.some((a) => a.level === 'persistent') ? 'persistent' : 'alarm');
     loopTimer = setTimeout(step, Math.max(1500, sec * 1000 + 600));
@@ -253,7 +249,7 @@ export function fire(alarm) {
     // (las persistentes no: el servidor debe seguir repitiéndolas si cierras la app sin pararlas)
     if (alarm.level !== 'persistent') push.ackRemote(alarm.key);
   }
-  store.quiet((s) => {
+  store.local((s) => {
     s.notif.active = [...(s.notif.active ?? []).filter((a) => a.id !== alarm.id), alarm];
   });
   systemNotify(alarm);
@@ -281,7 +277,7 @@ export function test(level) {
 export function ack(id, rerender = true) {
   const a = activeAlarms().find((x) => x.id === id);
   if (a?.key) push.ackRemote(a.key); // parar también las repeticiones del servidor
-  store.quiet((s) => {
+  store.local((s) => {
     s.notif.active = (s.notif.active ?? []).filter((a) => a.id !== id);
   });
   navigator.serviceWorker?.getRegistration().then((reg) =>
@@ -312,7 +308,7 @@ function doneFromAlarm(id) {
 export function snooze(id, minutes = 10) {
   const a = activeAlarms().find((x) => x.id === id);
   if (!a) return;
-  store.quiet((s) => {
+  store.local((s) => {
     s.notif.snoozes = [...(s.notif.snoozes ?? []), { ...a, id: uid(), at: Date.now() + minutes * 60000 }];
   });
   ack(id);
@@ -321,7 +317,7 @@ export function snooze(id, minutes = 10) {
 export const activeList = () => activeAlarms();
 export const missedList = () => store.get().notif.missed ?? [];
 export function clearMissed() {
-  store.quiet((s) => (s.notif.missed = []));
+  store.local((s) => (s.notif.missed = []));
   onChange();
 }
 
@@ -363,7 +359,7 @@ function insistBetween(item, rems, t0, t1, out) {
   let list;
   if (!item.recurrence) list = [{ inst: buildInstance(item, null), until: Infinity }];
   else {
-    const keys = occurrenceKeys(item.start.slice(0, 10), item.recurrence, dateKey(addDays(new Date(t0), -60)), dateKey(addDays(new Date(end), 1)));
+    const keys = itemKeys(item, dateKey(addDays(new Date(t0), -60)), dateKey(addDays(new Date(end), 1)));
     list = keys.map((k, i) => ({ inst: buildInstance(item, k), until: keys[i + 1] ? buildInstance(item, keys[i + 1]).start.getTime() : Infinity }));
   }
   for (const { inst, until } of list) {
@@ -419,7 +415,7 @@ function dueRaw(t0, t1, alarmsOnly = false) {
         const at = parseLocal(r.at)?.getTime();
         if (at && at > t0 && at <= t1) {
           const inst = buildInstance(item, item.recurrence ? item.start.slice(0, 10) : null);
-          out.push({ inst, r, at });
+          if (!inst.done) out.push({ inst, r, at });
         }
         continue;
       }
@@ -429,7 +425,7 @@ function dueRaw(t0, t1, alarmsOnly = false) {
       const extra = atEnd ? (item.duration ?? 60) * 60000 : 0;
       const from = dateKey(addDays(new Date(t0 + off - extra), -1));
       const to = dateKey(new Date(t1 + off));
-      for (const k of occurrenceKeys(item.start.slice(0, 10), item.recurrence, from, to)) {
+      for (const k of itemKeys(item, from, to)) {
         const inst = buildInstance(item, k);
         if (inst.done) continue;
         if (atEnd && inst.openEnd) continue; // una tarea sin fin no «acaba»
@@ -440,6 +436,8 @@ function dueRaw(t0, t1, alarmsOnly = false) {
   }
   return out;
 }
+
+let savedAt = 0; // última vez que se guardó hasta cuándo se han mirado los avisos
 
 export function tick() {
   const st = store.get();
@@ -466,8 +464,12 @@ export function tick() {
   // Persistentes: volver a notificar cada X minutos
   const rep = (st.settings.persistentRepeatMin || 2) * 60000;
   const renotify = (st.notif.active ?? []).filter((a) => a.level === 'persistent' && now - a.lastNotify > rep);
-  store.quiet((s) => {
-    s.notif.lastCheck = now;
+  st.notif.lastCheck = now;
+  // Lo normal es que no haya nada nuevo: no hace falta escribir todos los datos cada 15 s.
+  // (si se cierra la app antes de guardarlo, los avisos ya dados no se repiten: están en `fired`)
+  if (!due.length && !ready.length && !renotify.length && now - savedAt < 5 * 60000) return;
+  savedAt = now;
+  store.local((s) => {
     // olvidar disparos de hace más de 30 días
     for (const [k, t] of Object.entries(fired)) if (now - t > 30 * 86400000) delete fired[k];
     s.notif.fired = fired;
