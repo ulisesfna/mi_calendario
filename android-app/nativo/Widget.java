@@ -13,8 +13,10 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -27,11 +29,34 @@ import org.json.JSONObject;
  * de días pasados, pone «Hoy» / «Mañana» según la fecha real y da por hechas las tareas marcadas
  * con «✔ Hecha» en una notificación aunque la app no se haya abierto. Las filas se dibujan a medida
  * que aparecen al deslizar (WidgetServicio), no todas de golpe.
+ *
+ * Las tareas llevan una casilla para marcarlas como hechas sin abrir la app (WidgetToque), y al tocar
+ * el contador de pendientes se despliegan al principio de la lista.
  */
 public class Widget extends AppWidgetProvider {
 
     static final String ABRIR = "io.github.ulisesfna.calendario.WIDGET_ABRIR";
+    private static final String DESPLEGAR = "io.github.ulisesfna.calendario.WIDGET_DESPLEGAR";
     private static final String PREFS = "widget";
+
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+        if (DESPLEGAR.equals(intent.getAction())) {
+            // Contador de pendientes: mostrar u ocultar la lista de pendientes
+            prefs(ctx).edit().putBoolean("verPendientes", !verPendientes(ctx)).commit();
+            actualizar(ctx);
+            return;
+        }
+        super.onReceive(ctx, intent);
+    }
+
+    private static android.content.SharedPreferences prefs(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    static boolean verPendientes(Context ctx) {
+        return prefs(ctx).getBoolean("verPendientes", false);
+    }
 
     @Override
     public void onUpdate(Context ctx, AppWidgetManager mgr, int[] ids) {
@@ -55,7 +80,11 @@ public class Widget extends AppWidgetProvider {
     private static void pintar(Context ctx, AppWidgetManager mgr, int id) {
         RemoteViews v = new RemoteViews(ctx.getPackageName(), res(ctx, "widget", "layout"));
         int n = pendientes(ctx);
-        v.setTextViewText(res(ctx, "w_pendientes", "id"), n == 0 ? "✓ Nada pendiente" : "⏳ " + n + (n == 1 ? " pendiente" : " pendientes"));
+        int contador = res(ctx, "w_pendientes", "id");
+        v.setTextViewText(contador, n == 0 ? "✓ Nada pendiente"
+            : "⏳ " + n + (n == 1 ? " pendiente " : " pendientes ") + (verPendientes(ctx) ? "▴" : "▾"));
+        v.setOnClickPendingIntent(contador, PendingIntent.getBroadcast(ctx, 9103,
+            new Intent(ctx, Widget.class).setAction(DESPLEGAR), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
 
         // La lista la rellena WidgetServicio (una Uri distinta por widget, para que Android no las mezcle)
         Intent servicio = new Intent(ctx, WidgetServicio.class)
@@ -65,10 +94,10 @@ public class Widget extends AppWidgetProvider {
         v.setRemoteAdapter(lista, servicio);
         v.setEmptyView(lista, res(ctx, "w_vacio", "id"));
 
-        // Tocar una fila: abrir ese elemento en la app (cada fila añade sus datos a esta plantilla)
+        // Tocar una fila: abrirla en la app o, en su casilla, marcarla (cada una añade sus datos a esta plantilla)
         int mutable = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
         v.setPendingIntentTemplate(lista, PendingIntent.getActivity(ctx, 9100,
-            new Intent(ctx, MainActivity.class).setAction(ABRIR), PendingIntent.FLAG_UPDATE_CURRENT | mutable));
+            new Intent(ctx, WidgetToque.class).setAction(ABRIR), PendingIntent.FLAG_UPDATE_CURRENT | mutable));
         // Cabecera: la agenda; «＋»: crear
         v.setOnClickPendingIntent(res(ctx, "w_cabecera", "id"), abrir(ctx, 9101, "agenda"));
         v.setOnClickPendingIntent(res(ctx, "w_vacio", "id"), abrir(ctx, 9101, "agenda"));
@@ -78,6 +107,13 @@ public class Widget extends AppWidgetProvider {
 
     private static PendingIntent abrir(Context ctx, int codigo, String que) {
         Intent i = new Intent(ctx, MainActivity.class).setAction(ABRIR + "." + que).putExtra("w_vista", que);
+        return PendingIntent.getActivity(ctx, codigo, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** Al tocar el aviso del repaso de la noche: la app abre su pantalla (igual que lo tocado en el widget) */
+    static PendingIntent abrirRepaso(Context ctx, int codigo, String dia) {
+        Intent i = new Intent(ctx, MainActivity.class).setAction(ABRIR + ".repaso").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra("w_vista", "repaso").putExtra("w_dia", dia);
         return PendingIntent.getActivity(ctx, codigo, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -125,27 +161,47 @@ public class Widget extends AppWidgetProvider {
     /**
      * Pendientes como en la app (Agenda → ⏳ Pendientes): las que ya lo eran al preparar los datos y
      * las tareas de la lista que lo han pasado a ser desde entonces (venció su plazo, o las «sin fin»
-     * que empezaron un día anterior). Sin contar las hechas desde una notificación.
+     * que empezaron un día anterior). Incluye las recién marcadas como hechas, que se ven tachadas
+     * hasta que la app las recoge.
      */
-    static int pendientes(Context ctx) {
-        JSONObject d = leer(ctx);
-        Set<String> hechas = hechas(ctx), vistas = new HashSet<>();
+    static List<JSONObject> listaPendientes(JSONObject d) {
+        List<JSONObject> out = new ArrayList<>();
+        Set<String> vistas = new HashSet<>();
         long ahora = System.currentTimeMillis(), hoy = hoy();
-        int n = 0;
         JSONArray p = d.optJSONArray("pendientes");
         for (int i = 0; p != null && i < p.length(); i++) {
-            String id = p.optString(i);
-            if (vistas.add(id) && !hechas.contains(id)) n++;
+            JSONObject x = p.optJSONObject(i);
+            if (x != null && vistas.add(x.optString("id"))) out.add(x);
         }
         JSONArray f = d.optJSONArray("filas");
         for (int i = 0; f != null && i < f.length(); i++) {
             JSONObject x = f.optJSONObject(i);
             if (x == null || !x.optBoolean("task") || x.optBoolean("done")) continue;
-            String id = x.optString("id");
             boolean ya = x.optBoolean("oe") ? x.optLong("s") < hoy : x.optLong("e") <= ahora;
-            if (ya && !hechas.contains(id) && vistas.add(id)) n++;
+            if (ya && vistas.add(x.optString("id"))) out.add(x);
         }
+        return out;
+    }
+
+    /** Cuántas quedan por hacer */
+    static int pendientes(Context ctx) {
+        Set<String> hechas = hechas(ctx);
+        int n = 0;
+        for (JSONObject x : listaPendientes(leer(ctx))) if (!hechas.contains(x.optString("id"))) n++;
         return n;
+    }
+
+    /** Casilla de una tarea: marcarla como hecha o, si la app aún no lo ha recogido, desmarcarla */
+    static void alternarHecha(Context ctx, String inst) {
+        if (!Alarmas.desmarcar(ctx, inst)) {
+            JSONObject a = new JSONObject();
+            try {
+                a.put("inst", inst);
+            } catch (org.json.JSONException ignored) {}
+            Alarmas.hecha(ctx, a);
+            AlarmasPlugin.avisarHechas(); // si la app está abierta, que lo apunte ya
+        }
+        actualizar(ctx);
     }
 
     // ---------------- Al tocar el widget ----------------
@@ -159,12 +215,12 @@ public class Widget extends AppWidgetProvider {
             o.put("inst", i.getStringExtra("w_inst"));
             o.put("dia", i.getStringExtra("w_dia"));
         } catch (Exception ignored) {}
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("abrir", o.toString()).apply();
+        prefs(ctx).edit().putString("abrir", o.toString()).apply();
         return true;
     }
 
     static String sacarAbrir(Context ctx) {
-        android.content.SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        android.content.SharedPreferences p = prefs(ctx);
         String s = p.getString("abrir", null);
         p.edit().remove("abrir").apply();
         return s;

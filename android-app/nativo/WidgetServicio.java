@@ -64,6 +64,11 @@ public class WidgetServicio extends RemoteViewsService {
             JSONArray l = d.optJSONArray("filas");
             if (l == null) return;
             Set<String> hechas = Widget.hechas(ctx);
+            if (Widget.verPendientes(ctx)) {
+                List<JSONObject> pend = Widget.listaPendientes(d);
+                if (!pend.isEmpty()) filas.add(new Fila(0, "⏳ Pendientes", null, false));
+                for (JSONObject x : pend) filas.add(new Fila(1, null, x, hechas.contains(x.optString("id"))));
+            }
             long hoy = Widget.hoy();
             String hoyK = clave(hoy), mananaK = clave(hoy + 36 * 3600_000L);
             // Por día (sin cambiar el orden de la app dentro de cada día), para no repetir cabeceras
@@ -119,8 +124,9 @@ public class WidgetServicio extends RemoteViewsService {
                 int txt = Widget.res(ctx, "w_dia_txt", "id");
                 v.setTextViewText(txt, f.texto);
                 Intent fill = new Intent();
-                if (f.tipo == 2) fill.putExtra("w_vista", "agenda");
-                else fill.putExtra("w_vista", "dia").putExtra("w_dia", diaDe(pos));
+                String dia = diaDe(pos);
+                if (f.tipo == 2 || dia == null || dia.isEmpty()) fill.putExtra("w_vista", "agenda"); // pie o «Pendientes»
+                else fill.putExtra("w_vista", "dia").putExtra("w_dia", dia);
                 v.setOnClickFillInIntent(Widget.res(ctx, "w_dia_raiz", "id"), fill);
                 return v;
             }
@@ -144,6 +150,15 @@ public class WidgetServicio extends RemoteViewsService {
                 color = 0xFF6B7280;
             }
             v.setInt(Widget.res(ctx, "w_barra", "id"), "setBackgroundColor", f.hecha ? suave : color);
+            // Casilla: solo en lo que se puede marcar y que la app no tenga ya como hecho (ahí se desmarca)
+            int ok = Widget.res(ctx, "w_ok", "id");
+            boolean marcable = x.optBoolean("chk") && !x.optBoolean("done");
+            v.setViewVisibility(ok, marcable ? android.view.View.VISIBLE : android.view.View.GONE);
+            if (marcable) {
+                v.setImageViewResource(ok, Widget.res(ctx, f.hecha ? "w_ok_si" : "w_ok_no", "drawable"));
+                v.setContentDescription(ok, f.hecha ? "Desmarcar" : "Marcar como hecha");
+                v.setOnClickFillInIntent(ok, new Intent().putExtra("w_hecha", x.optString("id")));
+            }
             v.setOnClickFillInIntent(Widget.res(ctx, "w_fila", "id"),
                 new Intent().putExtra("w_inst", x.optString("id")).putExtra("w_dia", x.optString("d")));
             return v;
@@ -167,7 +182,7 @@ public class WidgetServicio extends RemoteViewsService {
 
         @Override public long getItemId(int pos) {
             Fila f = filas.get(pos);
-            return f.tipo == 1 ? (f.x.optString("id") + "@" + f.x.optString("d")).hashCode() : ("dia:" + f.texto + pos).hashCode();
+            return f.tipo == 1 ? (f.x.optString("id") + "@" + f.x.optString("d") + f.x.optString("h")).hashCode() : ("dia:" + f.texto + pos).hashCode();
         }
 
         @Override public boolean hasStableIds() {

@@ -94,6 +94,8 @@ cambiar(manifiesto, r'</application>', f'''        <receiver android:name="{APP_
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
         </receiver>
+        <activity android:name="{APP_ID}.WidgetToque" android:exported="false" android:theme="@android:style/Theme.NoDisplay"
+            android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" />
         <service android:name="{APP_ID}.WidgetServicio" android:permission="android.permission.BIND_REMOTEVIEWS" android:exported="false" />
     </application>''')
 
@@ -139,6 +141,20 @@ escribir(os.path.join(RES, 'drawable', 'w_cabecera.xml'), '''<?xml version="1.0"
     <corners android:topLeftRadius="20dp" android:topRightRadius="20dp" />
 </shape>
 ''')
+# Casilla de las tareas: círculo vacío / marcado
+escribir(os.path.join(RES, 'drawable', 'w_ok_no.xml'), '''<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="@color/w_suave" android:strokeWidth="2" android:pathData="M3,12a9,9 0 1,0 18,0a9,9 0 1,0 -18,0z" />
+</vector>
+''')
+escribir(os.path.join(RES, 'drawable', 'w_ok_si.xml'), '''<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF33B679" android:pathData="M2,12a10,10 0 1,0 20,0a10,10 0 1,0 -20,0z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.2" android:pathData="M7,12.5l3.4,3.4l6.6,-7.2" />
+</vector>
+''')
 escribir(os.path.join(RES, 'drawable', 'w_chip.xml'), '''<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <solid android:color="#33FFFFFF" />
@@ -158,7 +174,8 @@ escribir(os.path.join(RES, 'layout', 'widget.xml'), '''<?xml version="1.0" encod
             android:text="Agenda" android:textColor="#FFFFFFFF" android:textSize="16sp" android:textStyle="bold" />
         <TextView android:id="@+id/w_pendientes"
             android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:layout_marginStart="10dp" android:text="" android:textColor="#FFFFFFFF" android:textSize="13sp"
+            android:paddingStart="10dp" android:paddingEnd="6dp" android:paddingTop="6dp" android:paddingBottom="6dp"
+            android:text="" android:textColor="#FFFFFFFF" android:textSize="13sp"
             android:maxLines="1" android:ellipsize="end" />
         <TextView android:id="@+id/w_nuevo"
             android:layout_width="40dp" android:layout_height="34dp" android:gravity="center"
@@ -207,6 +224,9 @@ escribir(os.path.join(RES, 'layout', 'widget_fila.xml'), '''<?xml version="1.0" 
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:textColor="@color/w_suave" android:textSize="11.5sp" android:maxLines="1" android:ellipsize="end" />
     </LinearLayout>
+    <ImageView android:id="@+id/w_ok"
+        android:layout_width="44dp" android:layout_height="40dp" android:layout_gravity="center_vertical"
+        android:paddingStart="12dp" android:paddingEnd="8dp" android:scaleType="fitCenter" />
 </LinearLayout>
 ''')
 

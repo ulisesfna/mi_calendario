@@ -1,12 +1,12 @@
 // Service worker: funciona sin conexión y gestiona los botones de las notificaciones.
 // Al publicar una versión nueva, sube el número de VERSION para renovar la caché.
-const VERSION = 'cal-v26';
+const VERSION = 'cal-v28';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
-  'js/app.js', 'js/util.js', 'js/store.js', 'js/palette.js', 'js/recurrence.js', 'js/engine.js', 'js/notify.js', 'js/ics.js', 'js/quickadd.js',
+  'js/app.js', 'js/util.js', 'js/store.js', 'js/palette.js', 'js/recurrence.js', 'js/engine.js', 'js/notify.js', 'js/ics.js', 'js/quickadd.js', 'js/planfile.js', 'js/review.js',
   'js/config.js', 'js/server.js', 'js/sync.js', 'js/push.js', 'js/native.js',
   'js/ui/dom.js', 'js/ui/colorpicker.js', 'js/ui/popover.js', 'js/ui/editor.js', 'js/ui/categories.js', 'js/ui/importer.js',
-  'js/ui/settings.js', 'js/ui/reminders-ui.js', 'js/ui/catpicker.js', 'js/ui/syncui.js',
+  'js/ui/settings.js', 'js/ui/reminders-ui.js', 'js/ui/catpicker.js', 'js/ui/syncui.js', 'js/ui/search.js', 'js/ui/review.js',
   'js/views/shared.js', 'js/views/timegrid.js', 'js/views/month.js', 'js/views/agenda.js', 'js/views/planning.js',
 ];
 
@@ -51,11 +51,12 @@ self.addEventListener('notificationclick', (e) => {
     // Avisos llegados con la app cerrada: decirle al servidor que se ha atendido / pospuesto
     if (data.push) await remote(e.action === 'snooze' ? '/snooze' : '/ack', { k: data.k, minutes: 10 });
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    list.forEach((c) => c.postMessage(msg));
+    // El repaso de la noche se abre en su pantalla (en una sola ventana)
+    list.forEach((c, i) => c.postMessage(i === 0 && data.repaso ? { ...msg, repaso: data.repaso } : msg));
     if (e.action === 'snooze' || e.action === 'done') return;
     const c = list[0];
     if (c) return c.focus();
-    return self.clients.openWindow('./');
+    return self.clients.openWindow(data.repaso && !e.action ? `./?repaso=${encodeURIComponent(data.repaso.split('|')[1])}` : './');
   })());
 });
 
@@ -162,7 +163,7 @@ async function showPending() {
       icon: 'icons/icon-192.png',
       badge: 'icons/icon-192.png',
       timestamp: e.at,
-      data: { push: true, k: e.k, rep: e.rep },
+      data: { push: true, k: e.k, rep: e.rep, ...(String(d?.i ?? '').startsWith('repaso|') ? { repaso: d.i } : {}) },
       actions: [{ action: 'snooze', title: 'Posponer 10 min' }, { action: 'ack', title: strong ? 'Parar' : 'Vale' }],
     });
     shown[e.k] = Date.now();

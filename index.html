@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="css/app.css?v=23">
+  <link rel="stylesheet" href="css/app.css?v=25">
 </head>
 <body>
   <div id="app">
@@ -25,7 +25,7 @@
       <div class="filters" data-filters></div>
       <div id="cats" class="cats"></div>
       <div class="side-tools">
-        <button class="btn block" id="importBtn">🎓 Importar horario (Chronos / .ics)</button>
+        <button class="btn block" id="importBtn">🎓 Importar horario o plan</button>
         <button class="btn block sync-btn" id="syncBtn">☁️ Sincronización</button>
       </div>
       <div class="side-foot">
@@ -47,6 +47,7 @@
         <div class="quick">
           <input id="quickInput" class="input" placeholder="⚡ Añadir rápido: «Estudiar mañana 18:00 2h #Física !alarma»" autocomplete="off" aria-label="Añadir rápido">
           <div id="quickHint" class="quick-hint" hidden></div>
+          <button class="icon-btn" id="searchBtn" title="Buscar (B)" aria-label="Buscar">🔍</button>
         </div>
         <nav class="seg views" id="viewSeg" aria-label="Vista"></nav>
         <button class="icon-btn show-btn" id="showBtn" title="Qué mostrar">👁</button>
@@ -63,6 +64,6 @@
   <div id="popover" hidden></div>
   <div id="alarm" hidden></div>
   <div id="toasts" aria-live="polite"></div>
-  <script type="module" src="js/app.js?v=23"></script>
+  <script type="module" src="js/app.js?v=25"></script>
 </body>
 </html>

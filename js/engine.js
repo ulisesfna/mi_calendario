@@ -3,7 +3,7 @@
 import * as store from './store.js';
 import { occurrenceKeys, lastOccurrence } from './recurrence.js';
 import {
-  addDays, addMinutes, dateKey, diffDays, keyAddDays, parseLocal, startOfDay, toLocalISO, uid,
+  addDays, addMinutes, dateKey, diffDays, keyAddDays, parseLocal, sameDay, startOfDay, toLocalISO, uid,
 } from './util.js';
 
 /** Festivos: las repeticiones de las categorías que los respetan (lo que no se repite sale siempre, p. ej. un examen) */
@@ -179,6 +179,16 @@ export function moveToDay(inst, day) {
   const ns = new Date(day);
   ns.setHours(inst.start.getHours(), inst.start.getMinutes(), 0, 0);
   return applyMove(inst, ns, null, 'one');
+}
+
+/** Pasa una tarea a otro día; si es hoy y su hora ya ha pasado, a la próxima media hora. Devuelve su id */
+export function passToDay(inst, day, now = new Date()) {
+  const id = moveToDay(inst, day);
+  const moved = findInstance(id);
+  if (!moved || moved.allDay || moved.start >= now || !sameDay(day, now)) return id;
+  const d = new Date(now);
+  d.setMinutes(Math.ceil((d.getMinutes() + 1) / 30) * 30, 0, 0);
+  return applyMove(moved, d, null, 'one');
 }
 
 /** Recupera una aparición a partir de su id ("item", "item|fecha", "plan#paso") */

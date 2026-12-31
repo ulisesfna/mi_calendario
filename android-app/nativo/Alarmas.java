@@ -11,6 +11,9 @@ import android.content.SharedPreferences;
 import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.service.notification.StatusBarNotification;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -19,7 +22,7 @@ import org.json.JSONObject;
  * Alarmas del propio móvil. La app manda la lista de avisos de las próximas semanas y aquí se
  * programan con AlarmManager: suenan a su hora aunque la app esté cerrada, sin internet ni servidor.
  *
- * Cada aviso es un JSON: { id, at (ms), titulo, texto, nivel, repetirMin }.
+ * Cada aviso es un JSON: { id, at (ms), titulo, texto, nivel, repetirMin } y, según lo que sea, { tarea, inst } o { repaso }.
  * Niveles: visual · vibrate · sound · alarm (suena hasta 3 min) · persistent (hasta que la pares).
  */
 final class Alarmas {
@@ -175,11 +178,12 @@ final class Alarmas {
     static int programar(Context ctx, JSONArray nuevos) {
         AlarmManager am = ctx.getSystemService(AlarmManager.class);
         JSONArray viejos = leerLista(ctx, "lista");
+        long ahora = System.currentTimeMillis();
         for (int i = 0; i < viejos.length(); i++) {
             JSONObject a = viejos.optJSONObject(i);
-            if (a != null) am.cancel(pendiente(ctx, DISPARAR, a));
+            // Los que tocan justo ahora se dejan: pueden estar a punto de sonar
+            if (a != null && a.optLong("at") > ahora) am.cancel(pendiente(ctx, DISPARAR, a));
         }
-        long ahora = System.currentTimeMillis();
         JSONArray guardados = new JSONArray();
         for (int i = 0; i < nuevos.length(); i++) {
             JSONObject a = nuevos.optJSONObject(i);
@@ -228,6 +232,35 @@ final class Alarmas {
         return false;
     }
 
+    private static final int REPASO_MAX = 3; // cosas sin acabar que se nombran (como MAX_LEFT en review.js)
+
+    /**
+     * Repaso de la noche: lo de mañana y lo que ha quedado sin hacer. La app lo prepara con días de
+     * antelación; aquí se quita lo que se haya marcado mientras desde el widget o una notificación.
+     * El texto es el mismo que en review.js → noticeText.
+     */
+    static String textoRepaso(Context ctx, JSONObject r) {
+        Set<String> hechas = Widget.hechas(ctx);
+        List<String> quedan = new ArrayList<>();
+        JSONArray l = r.optJSONArray("quedan");
+        for (int i = 0; l != null && i < l.length(); i++) {
+            JSONObject q = l.optJSONObject(i);
+            JSONArray ids = q == null ? null : q.optJSONArray("ids");
+            int n = 0;
+            for (int j = 0; ids != null && j < ids.length(); j++) if (!hechas.contains(ids.optString(j))) n++;
+            if (n == 0) continue;
+            quedan.add(q.optString("t") + (q.optBoolean("pasos") ? " (" + n + (n == 1 ? " paso)" : " pasos)") : ""));
+        }
+        StringBuilder s = new StringBuilder(r.optString("manana"));
+        if (!quedan.isEmpty()) {
+            s.append("\nSin acabar hoy: ").append(String.join("; ", quedan.subList(0, Math.min(REPASO_MAX, quedan.size()))));
+            if (quedan.size() > REPASO_MAX) s.append(" y ").append(quedan.size() - REPASO_MAX).append(" más");
+        } else if (r.optBoolean("habia")) {
+            s.append("\n✓ Hoy no te ha quedado nada por hacer");
+        }
+        return s.toString();
+    }
+
     /** Muestra el aviso. alertar=false lo deja en la barra sin sonido (alarma que ya sonó 3 min). */
     static void mostrar(Context ctx, JSONObject a, boolean alertar) {
         int id = a.optInt("id");
@@ -235,7 +268,8 @@ final class Alarmas {
         String nivel = a.optString("nivel", "sound");
         boolean fuerte = fuerte(nivel);
         boolean persistente = "persistent".equals(nivel);
-        String texto = a.optString("texto", "");
+        JSONObject repaso = a.optJSONObject("repaso");
+        String texto = repaso != null ? textoRepaso(ctx, repaso) : a.optString("texto", "");
         Notification.Builder b = new Notification.Builder(ctx, alertar ? canal(ctx, nivel) : canal(ctx, "visual"))
             .setSmallIcon(icono(ctx))
             .setColor(COLOR)
@@ -246,7 +280,7 @@ final class Alarmas {
             .setShowWhen(true)
             .setCategory(fuerte ? Notification.CATEGORY_ALARM : Notification.CATEGORY_REMINDER)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setContentIntent(abrirApp(ctx, id))
+            .setContentIntent(repaso != null ? Widget.abrirRepaso(ctx, id, repaso.optString("dia")) : abrirApp(ctx, id))
             .setAutoCancel(!persistente)
             .setOngoing(persistente && alertar);
         // Las tareas se pueden dar por hechas desde la propia notificación
@@ -327,7 +361,21 @@ final class Alarmas {
         guardarLista(ctx, "hechas", hechas);
     }
 
-    /** Devuelve (y olvida) las tareas marcadas como hechas desde las notificaciones */
+    /**
+     * Quita una tarea de las marcadas como hechas, si la app aún no lo ha recogido (al abrirse vuelve a
+     * programar sus avisos). Devuelve false si no estaba.
+     */
+    static boolean desmarcar(Context ctx, String inst) {
+        JSONArray hechas = leerLista(ctx, "hechas"), quedan = new JSONArray();
+        for (int i = 0; i < hechas.length(); i++) {
+            if (!inst.equals(hechas.optString(i))) quedan.put(hechas.optString(i));
+        }
+        if (quedan.length() == hechas.length()) return false;
+        guardarLista(ctx, "hechas", quedan);
+        return true;
+    }
+
+    /** Devuelve (y olvida) las tareas marcadas como hechas desde las notificaciones o el widget */
     static JSONArray sacarHechas(Context ctx) {
         JSONArray l = leerLista(ctx, "hechas");
         guardarLista(ctx, "hechas", new JSONArray());

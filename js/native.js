@@ -3,6 +3,7 @@
 import * as store from './store.js';
 import { alarmKey, alarmText, completeTask, dueBetween, LEVELS } from './notify.js';
 import { hasModal } from './ui/dom.js';
+import { reviewKey } from './review.js';
 import * as engine from './engine.js';
 import { addDays, dateKey, startOfDay } from './util.js';
 
@@ -56,12 +57,14 @@ export function buildAlarms(now = Date.now()) {
       id, at: d.at, titulo: title, texto: body, nivel: d.r.level || 'sound', clave: key, repetirMin: rep,
       // Las tareas llevan el botón «✔ Hecha» (inst = la aparición concreta que se completa)
       ...(d.inst.item.type === 'task' ? { tarea: true, inst: d.inst.id } : {}),
+      // Repaso de la noche: el móvil vuelve a montar el texto al sonar, sin lo ya marcado desde el widget
+      ...(d.r.review ? { repaso: { ...d.inst.notice, dia: reviewKey(d.inst.id) } } : {}),
     };
   });
 }
 
 /**
- * Tareas marcadas como hechas desde la notificación (con la app cerrada o abierta): se apuntan aquí.
+ * Tareas marcadas como hechas desde la notificación o el widget (con la app cerrada o abierta): se apuntan aquí.
  * Va antes de programar, para no volver a programar avisos de tareas que ya están hechas.
  */
 let toastFn = () => {};
@@ -71,7 +74,7 @@ async function collectDone() {
     list = (await Alarmas.hechas())?.hechas ?? [];
   } catch { /* */ }
   const titles = list.map((id) => completeTask(id)).filter(Boolean);
-  if (titles.length) toastFn(titles.length === 1 ? `✔ «${titles[0]}» marcada como hecha desde el aviso` : `✔ ${titles.length} tareas marcadas como hechas desde los avisos`, { timeout: 6000 });
+  if (titles.length) toastFn(titles.length === 1 ? `✔ «${titles[0]}» marcada como hecha` : `✔ ${titles.length} tareas marcadas como hechas`, { timeout: 6000 });
 }
 
 export async function reschedule() {
@@ -115,7 +118,8 @@ export function widgetData(now = new Date()) {
   const from = startOfDay(now);
   const insts = engine.instancesInRange(from, addDays(from, WIDGET_DAYS), { excludeOutOfAgenda: true }).slice(0, WIDGET_MAX);
   const pend = engine.pendingTasks(now, { agendaOnly: true }).filter((i) => i.pending === 'overdue' || i.start < from);
-  const filas = insts.map((inst) => {
+  const day = (d) => `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
+  const row = (inst) => {
     const it = inst.item;
     const cat = store.getCategory(it.categoryId);
     const p = inst.kind === 'item' ? store.priorityOf(it) : 0;
@@ -133,9 +137,14 @@ export function widgetData(now = new Date()) {
       m: [cat?.name, it.location ? `📍 ${it.location}` : '', inst.kind === 'step' ? `📋 ${it.title}` : ''].filter(Boolean).join(' · '),
       done: !!inst.done,
       task: it.type === 'task' && inst.kind === 'item',
+      chk: (it.type === 'task' && inst.kind === 'item') || inst.kind === 'step', // se puede marcar como hecha
     };
-  });
-  return { at: Date.now(), pendientes: pend.map((i) => i.id), filas };
+  };
+  // Las pendientes (se despliegan al tocar el contador) dicen desde cuándo lo están en vez de la hora
+  const pendientes = pend.map((i) => ({
+    ...row(i), d: '', h: i.pending === 'overdue' ? `venció\n${day(i.allDay ? addDays(i.end, -1) : i.end)}` : `desde\n${day(i.start)}`,
+  }));
+  return { at: Date.now(), pendientes, filas: insts.map(row) };
 }
 
 const scheduleSoon = (ms = 2500) => {

@@ -48,6 +48,16 @@ function headsUpHTML(s) {
   </select></label>`;
 }
 
+/** Repaso de la noche: a qué hora y cómo avisa */
+function reviewHTML(s) {
+  const on = s.reviewOn !== false;
+  return `<div class="field">🌙 Repaso de la noche: lo que hay mañana y lo que ha quedado sin hacer</div>
+    <div class="row wrap center"><label class="check"><input type="checkbox" name="reviewOn" ${on ? 'checked' : ''}> Avisar cada noche</label>
+      ${on ? `<label class="field">Hora<input type="time" class="input" name="reviewTime" value="${esc(s.reviewTime)}"></label>
+      <label class="field">Aviso<select class="input" name="reviewLevel">${['visual', 'vibrate', 'sound'].map((k) => `<option value="${k}" ${s.reviewLevel === k ? 'selected' : ''}>${LEVELS[k].icon} ${LEVELS[k].short}</option>`).join('')}</select></label>` : ''}
+      <button type="button" class="btn small ${on ? 'self-end' : ''}" data-act="review">Ver el repaso de hoy</button></div>`;
+}
+
 /** App de Android: sonido y volumen de las alarmas y de los avisos con sonido, y por qué algo podría no sonar */
 function nativeSoundHTML() {
   const st = native.state() ?? {};
@@ -185,6 +195,7 @@ export function openSettings() {
             <div data-planrem>${remindersHTML(s.planReminders)}</div>
             <div class="field">📝 Avisos de los exámenes (se aplican solos a los exámenes importados o marcados como examen)</div>
             <div data-examrem>${remindersHTML(s.examReminders)}</div>
+            ${reviewHTML(s)}
             <details><summary>Próximos avisos (72 h): ${next.length}</summary>
               ${next.map((d) => `<div class="small">${fmtDate(new Date(d.at))} ${fmtTime(new Date(d.at))} — ${esc(d.inst.title)} <span class="muted">(${esc(describeReminder(d.r))})</span></div>`).join('') || '<div class="muted small">Ninguno.</div>'}
             </details>
@@ -393,10 +404,12 @@ export function openSettings() {
         }
         const num = ['weekStart', 'dayStart', 'dayEnd', 'scrollTo', 'hourHeight', 'defaultDuration', 'persistentRepeatMin', 'alarmHeadsUp', 'alarmVolume'];
         if (!t.name || t.name.startsWith('hol')) return;
-        let v = num.includes(t.name) ? +t.value : t.value;
+        if (t.name === 'reviewTime' && !t.value) return; // hora a medio escribir
+        let v = num.includes(t.name) ? +t.value : t.type === 'checkbox' ? t.checked : t.value;
         if (t.name === 'dayEnd') v = Math.max(v, (store.get().settings.dayStart ?? 0) + 1);
         set(t.name, v);
         if (t.name === 'theme') ctx.applyTheme();
+        if (t.name === 'reviewOn') render();
       });
       body.addEventListener('input', (e) => {
         if (e.target.name === 'hourHeight') set('hourHeight', +e.target.value);
@@ -434,6 +447,9 @@ export function openSettings() {
           case 'perm':
             await requestPermission();
             return render();
+          case 'review':
+            close();
+            return ctx.openReview();
           case 'play':
             return playSound(store.get().settings.alarmSound);
           case 'add-hol': {

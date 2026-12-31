@@ -10,6 +10,9 @@ import { initPopover } from './ui/popover.js';
 import { openEditor } from './ui/editor.js';
 import { renderCategoryTree, wireCategoryTree, openCategory } from './ui/categories.js';
 import { openImporter, duplicateSubjects, unifySubjects, markExams } from './ui/importer.js';
+import { openSearch } from './ui/search.js';
+import { openReview } from './ui/review.js';
+import { isReview, reviewKey } from './review.js';
 import { openSettings } from './ui/settings.js';
 import { initSyncUI, statusLine, statusAction } from './ui/syncui.js';
 import { getStatus as syncStatus } from './sync.js';
@@ -76,23 +79,20 @@ ctx.toggleDone = (id) => {
     } catch { /* */ }
   }
 };
+/** Ir al día de una aparición y abrir su ficha (buscador, widget) */
+ctx.openInstance = (inst, dia) => openFromWidget({ inst, dia });
+/** Pantalla del repaso de la noche (id = el de su aviso, si se ha tocado) */
+ctx.openReview = (id = null) => {
+  closePopover();
+  openReview(isReview(id) ? reviewKey(id) : null);
+};
 ctx.quickShift = (id, min) => shiftCurrent(min, 0, id);
 /** Pasa una tarea pendiente a hoy (offset 0) o mañana (1), manteniendo su hora */
 ctx.moveTaskToDay = (id, offset) => {
   const inst = engine.findInstance(id);
   if (!inst) return;
   const day = addDays(startOfDay(new Date()), offset);
-  let newId = null;
-  store.mutate(offset ? 'Pasar a mañana' : 'Pasar a hoy', () => {
-    newId = engine.moveToDay(inst, day);
-    // Si hoy esa hora ya ha pasado, que empiece ahora (en la próxima media hora)
-    const moved = engine.findInstance(newId);
-    if (!offset && moved && !moved.allDay && moved.start < new Date()) {
-      const d = new Date();
-      d.setMinutes(Math.ceil((d.getMinutes() + 1) / 30) * 30, 0, 0);
-      newId = engine.applyMove(moved, d, null, 'one');
-    }
-  });
+  store.mutate(offset ? 'Pasar a mañana' : 'Pasar a hoy', () => engine.passToDay(inst, day));
   if (popoverOpen() && popoverId() === id) closePopover();
   toast(offset ? 'Pasada a mañana' : 'Pasada a hoy', { action: ctx.undo, timeout: 3500 });
 };
@@ -403,17 +403,19 @@ function openBell(anchor) {
     ${perm === 'default' ? '<button class="btn primary block" data-b="perm">Activar notificaciones</button>' : ''}
     <h4>Avisos</h4>
     ${active.length ? active.map((a) => `<div class="bell-item" style="--c:${a.color}"><div><b>${esc(a.title)}</b><div class="small muted">${esc(a.body)}</div></div>
-      <button class="btn small" data-b="snooze" data-id="${a.id}">+10′</button><button class="btn small" data-b="ack" data-id="${a.id}">Vale</button></div>`).join('') : '<p class="muted small">No hay avisos activos.</p>'}
+      ${isReview(a.instId) ? `<button class="btn small primary" data-b="review" data-id="${a.id}" data-inst="${a.instId}">Ver</button>` : ''}<button class="btn small" data-b="snooze" data-id="${a.id}">+10′</button><button class="btn small" data-b="ack" data-id="${a.id}">Vale</button></div>`).join('') : '<p class="muted small">No hay avisos activos.</p>'}
     ${missed.length ? `<h4>Perdidos mientras estaba cerrada <button class="btn link small" data-b="clear">Limpiar</button></h4>
       ${missed.slice(0, 10).map((a) => `<div class="bell-item" style="--c:${a.color}"><div><b>${esc(a.title)}</b><div class="small muted">${fmtRelative(a.at - Date.now())}</div></div></div>`).join('')}` : ''}
     <h4>Próximas 24 h</h4>
     ${next.length ? next.map((d) => `<div class="small">${fmtTime(new Date(d.at))} · ${esc(d.inst.title)} ${notify.LEVELS[d.r.level]?.icon ?? ''}</div>`).join('') : '<p class="muted small">Nada programado.</p>'}
+    <button class="btn small block" data-b="review">🌙 Repaso del día</button>
     <button class="btn link small" data-b="settings">Configurar avisos…</button>
   </div>`, (e, close) => {
     const b = e.target.closest('[data-b]');
     if (!b) return false;
     const k = b.dataset.b;
-    if (k === 'ack') notify.ack(b.dataset.id);
+    if (k === 'ack' || (k === 'review' && b.dataset.id)) notify.ack(b.dataset.id);
+    if (k === 'review') ctx.openReview(b.dataset.inst);
     if (k === 'snooze') notify.snooze(b.dataset.id, 10);
     if (k === 'clear') notify.clearMissed();
     if (k === 'perm') notify.requestPermission().then(renderBell);
@@ -506,6 +508,8 @@ function openHelp() {
         <table>
           <tr><td><kbd>N</kbd> / <kbd>T</kbd> / <kbd>L</kbd></td><td>Nuevo evento / tarea / planning</td></tr>
           <tr><td><kbd>/</kbd></td><td>Ir a «Añadir rápido»</td></tr>
+          <tr><td><kbd>B</kbd></td><td>Buscar</td></tr>
+          <tr><td><kbd>R</kbd></td><td>Repaso del día</td></tr>
           <tr><td><kbd>H</kbd></td><td>Ir a hoy</td></tr>
           <tr><td><kbd>D</kbd> <kbd>3</kbd> <kbd>S</kbd> <kbd>M</kbd> <kbd>A</kbd> <kbd>P</kbd></td><td>Día · 3 días · Semana · Mes · Agenda · Planning</td></tr>
           <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Periodo anterior / siguiente</td></tr>
@@ -654,6 +658,11 @@ function onKey(e) {
     e.preventDefault();
     return $('#quickInput').focus();
   }
+  if (k === 'b') {
+    e.preventDefault();
+    return openSearch();
+  }
+  if (k === 'r') return ctx.openReview();
   if (k === '?') return openHelp();
   const v = Object.entries(VIEWS).find(([, x]) => x.key === k);
   if (v) setView(v[0]);
@@ -686,6 +695,7 @@ function buildChrome() {
   $('#menuBtn').onclick = () => openSidebar(!document.body.classList.contains('side-open'));
   $('#scrim').onclick = () => openSidebar(false);
   $('#undoBtn').onclick = ctx.undo;
+  $('#searchBtn').onclick = openSearch;
   $('#bellBtn').onclick = (e) => openBell(e.currentTarget);
   $('#createBtn').onclick = () => {
     openSidebar(false);
@@ -839,10 +849,11 @@ window.addEventListener('appinstalled', () => toast('¡Aplicación instalada!'))
 // para liberar espacio (en apps instaladas se concede sin preguntar)
 navigator.storage?.persist?.().catch(() => {});
 
-/** Lo tocado en el widget de la pantalla de inicio: un elemento, un día, la agenda o «＋» */
+/** Lo tocado en el widget de la pantalla de inicio (un elemento, un día, la agenda o «＋») o en el aviso del repaso */
 function openFromWidget({ vista, inst, dia } = {}) {
   closePopover();
   if (vista === 'nuevo') return ctx.openEditor({});
+  if (vista === 'repaso') return openReview(dia); // notificación del repaso de la noche
   if (vista === 'agenda') {
     ctx.cursor = new Date();
     return setView('agenda');
@@ -855,6 +866,13 @@ function openFromWidget({ vista, inst, dia } = {}) {
 
 // App de Android: alarmas del móvil, botón «atrás», versiones nuevas y widget
 native.init({ back: closeTop, toast, open: openFromWidget }).catch((e) => console.warn('native', e));
+
+// Abierta desde la notificación del repaso con la app cerrada (ver sw.js)
+const fromNotice = new URLSearchParams(location.search).get('repaso');
+if (fromNotice) {
+  history.replaceState(null, '', location.pathname);
+  openReview(fromNotice);
+}
 
 // (en la app de Android no hace falta service worker: los archivos van dentro del APK)
 if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !native.isNative) {

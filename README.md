@@ -159,6 +159,8 @@ en la app (las filas se dibujan a medida que aparecen). Tocar una fila abre ese 
 la Agenda y **+** crea uno nuevo. Se actualiza cada vez que cambia algo en la app (también lo que llega
 sincronizado), quita sola los días que van pasando y da por hechas las tareas que marques con *✔ Hecha*
 en una notificación. Se puede cambiar de tamaño, y sigue el modo claro/oscuro del móvil.
+Las tareas (y los pasos con fecha) llevan una **casilla** para marcarlas como hechas sin abrir la app; otro toque la
+desmarca. Al tocar el contador (⏳) se despliegan las pendientes al principio de la lista.
 
 **Actualizar:** sube los archivos cambiados a GitHub como siempre. En ~5 minutos GitHub publica la versión nueva
 (el APK, la app web `web.zip` y `version.json`) y la app se actualiza sola, sin pasar por el navegador:
@@ -194,10 +196,13 @@ Doble clic en **`Abrir calendario.bat`** (usa Python). Se abre `http://localhost
 | **Planning** | Pasos con fecha opcional, fecha objetivo, progreso, sesiones recurrentes. Botones para repetir la sesión los días después (*Día siguiente*, *+2 días*… *+2 semanas*, combinables). Vista **Planning** agrupada por categoría. Encima de una clase se ve sólido y la clase de debajo translúcida; si dos plannings se solapan, ⚠. |
 | Mover antes / después | Ficha del evento: **−1 día / −1 h / −15′ / +15′ / +1 h / +1 día**, flechas del teclado, arrastrar (en el móvil, mantener pulsado). Solo esta / esta y siguientes / toda la serie. |
 | Avisos | Antelación libre y 5 niveles: 🔕 visual, 📳 vibración, 🔔 sonido, ⏰ alarma, 🚨 persistente. |
+| 🌙 Repaso de la noche | Cada noche (21:30) un aviso con lo de mañana y lo que ha quedado sin hacer. Al tocarlo se abre una pantalla para marcar cada cosa como **Hecha** o **pasarla a mañana** (los pasos de un planning salen entonces en la agenda de ese día). Si no hay nada que decir, no avisa. Hora, tipo de aviso y desactivarlo en *Ajustes → Avisos*; se abre cuando quieras desde 🔔 → **Repaso del día** o con la tecla `R`. Se programan 14 noches, que se renuevan al abrir la app. |
 | Exámenes | Los exámenes (EXAM de Chronos, o la casilla «📝 Es un examen» del editor) avisan solos: 🔔 2 semanas y 1 semana antes y ⏰ alarma 1 h 30 min antes. Se cambia en *Ajustes → Avisos → Avisos de los exámenes*; un examen con avisos propios los conserva. |
 | Colores | 96 tonos, neutros, 10 paletas, recientes, color libre y tonos por tipo de clase. |
 | Importar Chronos | TEORIA / TEOPR / PROB / EXAM y los grupos cuentan como una sola asignatura, cada tipo con su tono. Para importaciones antiguas: ⋯ del grupo → **🧩 Unir asignaturas repetidas**. |
 | Navegación | Día / 3 días / Semana / Mes / Agenda / Planning. Deslizar para cambiar de periodo (de arriba abajo en Mes; si el mes no cabe en la pantalla, primero se desplaza hasta la última semana y desde ahí se pasa al siguiente). Botón 👁 para mostrar u ocultar eventos, tareas y plannings. |
+| Buscar | Botón 🔍 (tecla `B`): títulos, notas, lugares, categorías, pasos y subtareas, sin importar acentos. Primero lo próximo. |
+| Importar un plan | *Importar horario o plan* detecta solo un horario `.ics` o un plan `.json`. **Copiar instrucciones** da el formato listo para pegárselo a un agente con tu PDF. Al importar eliges categorías, tipo (planning, evento o tarea) y qué sesiones; se puede volver a importar encima. |
 | Repeticiones | Cada N días/semanas/meses/años, varios días, «2.º martes» / «último viernes», hasta fecha o N veces, fechas concretas, días y periodos excluidos. |
 | Agenda sí / no | 📅/🚫 en cada elemento o por categoría. Fuera de agenda: sin avisos automáticos ni vista Agenda; en Mes, como línea fina. |
 | Extra | Añadir rápido en lenguaje natural, acciones en bloque por categoría, festivos, deshacer (Ctrl+Z), modo oscuro, exportar a `.ics`. |
@@ -220,6 +225,7 @@ servidor-avisos/   código del servidor (Cloudflare Worker); no hace falta subir
 js/engine.js       repeticiones → apariciones, mover / borrar / completar
 js/recurrence.js   reglas de repetición
 js/notify.js       avisos, sonidos y alarmas
+js/review.js       repaso de la noche (la pantalla está en js/ui/review.js)
 js/ics.js          leer/escribir .ics e importar horarios
 js/quickadd.js     lenguaje natural
 js/views/          vistas (horas, mes, agenda, planning)

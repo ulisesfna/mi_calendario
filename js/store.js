@@ -33,6 +33,10 @@ export const DEFAULT_SETTINGS = {
   persistentRepeatMin: 2,
   // Minutos antes de cada alarma (⏰/🚨) en que llega una notificación normal avisando de ella (0 = no)
   alarmHeadsUp: 30,
+  // Repaso de la noche: un aviso con lo de mañana y lo que ha quedado sin hacer (ver review.js)
+  reviewOn: true,
+  reviewTime: '21:30',
+  reviewLevel: 'sound', // visual | vibrate | sound
   alarmVolume: 0.8,
   alarmSound: 'clasica', // clasica | suave | digital | campana
   vibration: {

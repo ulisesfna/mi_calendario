@@ -6,6 +6,7 @@ import { addDays, dateKey, esc, fmtDate, fmtRelative, fmtTime, parseLocal, uid }
 import { toast, ctx as ui } from './ui/dom.js';
 import * as push from './push.js';
 import * as native from './native.js';
+import { isReview, noticeText, reviewsBetween } from './review.js';
 
 export const LEVELS = {
   visual: { label: 'Solo visual (silencioso)', short: 'Visual', icon: '🔕' },
@@ -28,6 +29,7 @@ export const UNITS = {
 export const SOUNDS = { clasica: 'Clásica', suave: 'Suave', digital: 'Digital', campana: 'Campana' };
 
 export function describeReminder(r) {
+  if (r.review) return `${LEVELS[r.level]?.icon ?? ''} mañana y lo que queda de hoy`;
   if (r.insist) return `${LEVELS[r.level]?.icon ?? ''} 🔁 repetición (sin hacer)`;
   if (r.pre) return `${LEVELS[r.level]?.icon ?? ''} aviso de la alarma (${r.pre} min antes)`;
   if (r.unit === 'abs') {
@@ -122,7 +124,7 @@ async function systemNotify(alarm) {
     silent: alarm.level === 'visual',
     requireInteraction: strong,
     vibrate: alarm.level === 'visual' ? undefined : store.get().settings.vibration?.[alarm.level],
-    data: { alarmId: alarm.id },
+    data: { alarmId: alarm.id, ...(isReview(alarm.instId) ? { repaso: alarm.instId } : {}) },
     icon: 'icons/icon-192.png',
     badge: 'icons/icon-192.png',
     // Los navegadores suelen admitir solo 2 botones: en las tareas, «Hecha» sustituye a «Vale»
@@ -205,6 +207,7 @@ export const alarmKey = (inst, r) => `${inst.id}|${r.id ?? r.value + r.unit}`;
 
 /** Título y texto de un aviso. `now` permite calcularlo de antemano (avisos con la app cerrada). */
 export function alarmText(inst, reminder, now = Date.now()) {
+  if (reminder.review) return { title: `${inst.icon} ${inst.title}`, body: noticeText(inst.notice) };
   const when = inst.allDay ? fmtDate(inst.start) : `${fmtDate(inst.start)} · ${fmtTime(inst.start)}`;
   const rel = fmtRelative(inst.start - now);
   const loc = inst.item.location ? ` · ${inst.item.location}` : '';
@@ -257,7 +260,10 @@ export function fire(alarm) {
     if (alarm.level === 'sound') playSound('chime');
     if (alarm.level !== 'visual') vibrate(alarm.level);
     if (alarm.level !== 'alarm' && alarm.level !== 'persistent') {
-      toast(`${LEVELS[alarm.level]?.icon ?? '🔔'} ${alarm.title} · ${alarm.body}`, { action: () => ack(alarm.id), actionLabel: 'Vale', timeout: 12000 });
+      const review = isReview(alarm.instId);
+      toast(review ? `${alarm.title}: lo de mañana y lo que ha quedado de hoy` : `${LEVELS[alarm.level]?.icon ?? '🔔'} ${alarm.title} · ${alarm.body}`, {
+        action: () => (review ? openFromNotice(alarm.id, alarm.instId) : ack(alarm.id)), actionLabel: review ? 'Ver' : 'Vale', timeout: 12000,
+      });
     }
   }
   if (alarm.level === 'alarm' || alarm.level === 'persistent') renderOverlay();
@@ -293,9 +299,16 @@ export function ack(id, rerender = true) {
  */
 export function completeTask(instId) {
   const inst = instId && engine.findInstance(instId);
-  if (!inst || inst.item.type !== 'task') return null;
+  // Tareas y pasos de un planning
+  if (!inst || (inst.kind !== 'step' && (inst.kind !== 'item' || inst.item.type !== 'task'))) return null;
   if (!inst.done) store.mutate('Completar desde el aviso', () => engine.applyDone(inst, true));
   return inst.title;
+}
+
+/** Aviso del repaso de la noche tocado: abrir su pantalla */
+function openFromNotice(id, instId) {
+  if (id) ack(id);
+  ui.openReview?.(instId);
 }
 
 function doneFromAlarm(id) {
@@ -396,6 +409,7 @@ export function dueBetween(t0, t1) {
       out.push({ inst: d.inst, r: { ...d.r, id: `${d.r.id ?? d.r.value + d.r.unit}~pre`, level: 'sound', pre }, at });
     }
   }
+  out.push(...reviewsBetween(t0, t1)); // repaso de la noche
   return out.sort((a, b) => a.at - b.at);
 }
 
@@ -454,8 +468,8 @@ export function tick() {
     if (push.shownElsewhere(fk)) continue; // ya llegó con la app cerrada (aviso del servidor)
     const alarm = makeAlarm(d.inst, d.r);
     // Las repeticiones de tareas sin hacer que ya pasaron no se acumulan como perdidas (vendrá la siguiente)
-    // (ni los avisos previos de alarmas: ya habrá sonado la propia alarma)
-    if (now - d.at > 5 * 60000) d.r.insist || d.r.pre || missed.push({ ...alarm, at: d.at });
+    // (ni los avisos previos de alarmas: ya habrá sonado la propia alarma; ni el repaso: está siempre en la campana)
+    if (now - d.at > 5 * 60000) d.r.insist || d.r.pre || d.r.review || missed.push({ ...alarm, at: d.at });
     else fire(alarm);
   }
   // Pospuestos
@@ -503,6 +517,7 @@ export function init(changeCb) {
     if (m.action === 'snooze') snooze(m.alarmId, 10);
     else if (m.action === 'done') doneFromAlarm(m.alarmId);
     else if (m.action === 'ack') ack(m.alarmId);
+    else if (m.repaso) openFromNotice(m.alarmId, m.repaso);
   });
   // Cualquier interacción desbloquea el audio (requisito de los navegadores)
   ['pointerdown', 'keydown'].forEach((ev) => window.addEventListener(ev, unlockAudio, { once: true }));

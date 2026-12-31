@@ -93,7 +93,7 @@ export function renderPlanning(el) {
         ${cat ? `<button class="btn small" data-cat-edit="${cat.id}">Categoría…</button>` : ''}
         ${info ? `<div class="plan-group-info">${info}</div>` : ''}
       </header>
-      <div class="plan-cards">${list.sort((a, b) => (a.deadline ?? '9') < (b.deadline ?? '9') ? -1 : 1).map(planCard).join('')}</div>
+      <div class="plan-cards">${list.sort((a, b) => (a.deadline ?? '9').localeCompare(b.deadline ?? '9') || (a.start ?? '9').localeCompare(b.start ?? '9')).map(planCard).join('')}</div>
     </section>`;
   }
   if (archived.length) {

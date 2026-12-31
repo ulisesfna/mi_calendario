@@ -92,7 +92,7 @@ export function renderPopover() {
       ${cat ? `<div class="pop-line">🏷️ <div><button class="cat-chip" data-a="cat" style="--c:${cat.color}">${cat.icon ? cat.icon + ' ' : ''}${esc(cat.name)}</button></div></div>` : ''}
       ${reminders.length ? `<div class="pop-line">🔔 <div>${reminders.map((r) => `<span class="tag">${esc(describeReminder(r))}</span>`).join(' ')}${it.exam ? ` <span class="muted small">(de examen${it.reminders?.length ? ' + propios' : ''})</span>` : Array.isArray(it.reminders) ? '' : ` <span class="muted small">(de ${it.type === 'event' ? 'la categoría' : 'Ajustes'})</span>`}</div></div>` : ''}
       ${it.notes ? `<div class="pop-line">📝 <div class="pre">${esc(it.notes)}</div></div>` : ''}
-      ${it.type === 'plan' && it.steps?.length ? `<div class="pop-line">📋 <div>${it.steps.filter((s) => s.done).length}/${it.steps.length} pasos completados</div></div>` : ''}
+      ${it.type === 'plan' && it.steps?.length ? `<ul class="steps pop-steps">${it.steps.map((s) => `<li class="${s.done ? 'done' : ''}" data-pop-step="${s.id}"><span class="chip-check">${s.done ? '✔' : ''}</span><span class="step-text">${esc(s.text)}</span></li>`).join('')}</ul>` : ''}
 
       ${pending ? `<div class="pend-box">${pending === 'overdue' ? '⚠ Se pasó el plazo y no está hecha' : '∞ Sigue en curso desde hace días'}
         <div class="row"><button class="btn small" data-a="to-today">→ Pasar a hoy</button><button class="btn small" data-a="to-tomorrow">→ Pasar a mañana</button></div></div>` : ''}
@@ -160,6 +160,14 @@ async function onClick(e) {
   if (sc) {
     scope = sc.dataset.scope;
     return renderPopover();
+  }
+  const st = t.closest('[data-pop-step]');
+  if (st) {
+    return store.mutate('Paso', () => {
+      const s = store.getItem(item.id).steps.find((x) => x.id === st.dataset.popStep);
+      s.done = !s.done;
+      s.doneAt = s.done ? Date.now() : null;
+    });
   }
   const pl = t.closest('[data-plan]');
   if (pl) {
